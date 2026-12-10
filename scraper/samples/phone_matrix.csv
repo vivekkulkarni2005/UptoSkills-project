@@ -1,0 +1,36 @@
+case,input,expected_status,expected_phone
+plain 10 digits,9812345678,Valid,+919812345678
++91 with spaces,+91 98123 45678,Valid,+919812345678
+91 prefix no plus,919812345678,Valid,+919812345678
+0091 prefix,0091 98123 45678,Valid,+919812345678
+trunk zero,09812345678,Valid,+919812345678
+trunk zero with space,0 98123 45678,Valid,+919812345678
+trunk zero with hyphen after 5 digits,098123-45678,Valid,+919812345678
+hyphen in middle,98123-45678,Valid,+919812345678
+brackets,(981) 234 5678,Valid,+919812345678
+padded with spaces,  +91 97654 32109  ,Valid,+919765432109
+starts with 5,5812345678,Invalid,
+too short,12345,Invalid,
+too long 14 digits,98123456789012,Invalid,
+all zeros,0000000000,Invalid (Dummy),
+sequential dummy,9876543210,Invalid (Dummy),
+sequential dummy with +91,+91 98765 43210,Invalid (Dummy),
+repeated digit,9999999999,Invalid (Dummy),
+repeated halves,9812398123,Invalid (Dummy),
+landline Bengaluru,080-4455-6677,Invalid,
+landline Delhi with brackets,(011) 2345 6789,Invalid,
+international US (India-only validator),+1 (415) 555-0134,Invalid,
+international UK (India-only validator),+44 7911 123456,Invalid,
+letters only,abc,Invalid,
+empty,,Missing,
+whitespace only,   ,Missing,
+N/A,N/A,Missing,
+Not Disclosed,Not Disclosed,Missing,
+excel number string with .0,9812345678.0,Valid,+919812345678
+excel number string with .00,9812345678.00,Valid,+919812345678
+hyphens after +91,+91-98111-22334,Valid,+919811122334
+valid mobile 99887,+91 99887 76655,Valid,+919988776655
+valid mobile 90044,+91 90044 55667,Valid,+919004455667
+international France (India-only validator),+33 6 12 34 56 78,Invalid,
+international China (India-only validator),+86 138 0013 8000,Invalid,
+international Spain (India-only validator),+34 612 345 678,Invalid,

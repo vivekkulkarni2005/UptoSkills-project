@@ -1,26 +1,49 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { leadService, tagService } from "@/services";
+import { leadService, tagService, suppressionService } from "@/services";
 import { useUptoStyles, UptoPage, UptoHero, UptoSectionHeading, UptoButton, UptoInput, UptoSelect, UptoTextarea, UptoBadge, UptoSpinner, UptoError, UptoEmptyState, UptoCard, UptoCopyButton } from "@/components/UI/UptoHooks";
-import { ArrowLeft, Mail, Phone, Globe, Building2, MapPin, Briefcase, Tag, MessageSquare, ListTodo, Activity, Trash2, Plus, X, Pencil, Save, Download, Sparkles, ShieldCheck, CheckCircle2, AlertCircle, Server, UserCheck, Bot, Zap, RefreshCw } from "lucide-react";
+import { ArrowLeft, Mail, Phone, Globe, Building2, MapPin, Briefcase, Tag, MessageSquare, ListTodo, Activity, Trash2, Plus, X, Pencil, Save, Download, Sparkles, ShieldCheck, CheckCircle2, AlertCircle, Server, UserCheck, Bot, Zap, RefreshCw, Ban } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
+import TagManagerModal from "@/components/leads/TagManagerModal";
+import EnrichConfirmDialog from "@/components/leads/EnrichConfirmDialog";
+import VoiceNoteButton from "@/components/leads/VoiceNoteButton";
 
 const LeadDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isMember } = useAuth();
+  const { user, isMember, isAdmin } = useAuth();
   const s = useUptoStyles();
   const { darkMode } = s;
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
+  const [enrichOpen, setEnrichOpen] = useState(false);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
   const [error, setError] = useState(null);
   const [allTags, setAllTags] = useState([]);
   const [note, setNote] = useState("");
   const [task, setTask] = useState({ title: "", priority: "MEDIUM" });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({});
+  const [manualReply, setManualReply] = useState("");
+  const [analyzingReply, setAnalyzingReply] = useState(false);
+  const [togglingDnc, setTogglingDnc] = useState(false);
+
+  const handleToggleDnc = async () => {
+    if (!lead || togglingDnc) return;
+    const nextValue = !(lead.doNotContact || lead.isSuppressed);
+    setTogglingDnc(true);
+    try {
+      await suppressionService.toggleLeadDnc(id, nextValue);
+      toast.success(nextValue ? "Lead marked Do Not Contact" : "Lead removed from suppression list");
+      await load();
+    } catch (e) {
+      toast.error(e.message || "Failed to update Do Not Contact status");
+    } finally {
+      setTogglingDnc(false);
+    }
+  };
 
   const handleEnrichLead = async () => {
     setEnriching(true);
@@ -33,6 +56,7 @@ const LeadDetail = () => {
       toast.error(err.message || "Failed to enrich lead");
     } finally {
       setEnriching(false);
+      setEnrichOpen(false);
     }
   };
 
@@ -47,6 +71,38 @@ const LeadDetail = () => {
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, [id]);
+
+  const appendVoiceText = (text) => setNote((prev) => (prev ? `${prev.trimEnd()} ` : "") + text);
+
+  const handleAnalyzeReply = async () => {
+    const body = manualReply.trim();
+    if (!body) return;
+
+    setAnalyzingReply(true);
+    try {
+      await leadService.analyzeReply(id, body);
+      setManualReply("");
+
+      const refreshedLead = await leadService.get(id);
+      setLead(refreshedLead);
+      setDraft(refreshedLead);
+
+      toast.success("Reply analyzed successfully");
+    } catch (e) {
+      toast.error(e.message || "Failed to analyze reply");
+    } finally {
+      setAnalyzingReply(false);
+    }
+  };
+
+
+  const refreshTags = async () => {
+    try {
+      const [t, l] = await Promise.all([tagService.list(), leadService.get(id)]);
+      setAllTags(t || []);
+      setLead(l);
+    } catch (e) { toast.error(e.message); }
+  };
 
   const addNote = async () => {
     if (!note.trim()) return;
@@ -146,7 +202,7 @@ const LeadDetail = () => {
           <div className="flex flex-wrap items-center gap-2">
             {isMember && (
               <UptoButton
-                onClick={handleEnrichLead}
+                onClick={() => setEnrichOpen(true)}
                 disabled={enriching}
               >
                 <Sparkles className={`h-4 w-4 ${enriching ? "animate-spin" : ""}`} />
@@ -191,10 +247,20 @@ const LeadDetail = () => {
                 <Row icon={Briefcase} label="Job title" value={lead.jobTitle || "—"} darkMode={darkMode} />
                 <Row icon={MapPin} label="Location" value={lead.companyLocation || lead.location || "—"} darkMode={darkMode} />
                 <Row icon={Globe} label="Domain" value={lead.domain || "—"} darkMode={darkMode} />
-                <div className="flex items-center gap-2 pt-2">
+                <div className="flex flex-wrap items-center gap-2 pt-2">
                   <UptoBadge tone={lead.status === "lost" ? "danger" : lead.status === "converted" ? "success" : "default"}>{lead.status}</UptoBadge>
                   <UptoBadge tone="info">{lead.source}</UptoBadge>
                   <UptoBadge tone="brand">Score {lead.score}</UptoBadge>
+                  {(lead.isSuppressed || lead.doNotContact) && (
+                    <UptoBadge tone={lead.suppressionReason === "BOUNCED" ? "warning" : "danger"}>
+                      <Ban className="mr-1 h-3 w-3 inline" />
+                      {lead.suppressionReason === "BOUNCED"
+                        ? "Bounced"
+                        : lead.suppressionReason === "UNSUBSCRIBED"
+                          ? "Unsubscribed"
+                          : "Do Not Contact"}
+                    </UptoBadge>
+                  )}
                 </div>
               </div>
             )}
@@ -225,7 +291,50 @@ const LeadDetail = () => {
                 ))}
               </select>
             )}
+            {isMember && (
+              <button onClick={() => setTagModalOpen(true)} className="mt-2 text-xs font-medium text-[#00b5ad] hover:underline">
+                Manage tags
+              </button>
+            )}
           </UptoCard>
+
+          <div className="mt-4">
+            <UptoSectionHeading label="Email Contactability" darkMode={darkMode} />
+            <UptoCard>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className={`text-sm font-medium ${s.heading}`}>Do Not Contact</p>
+                  <p className={`text-xs ${s.muted}`}>
+                    {lead.isSuppressed || lead.doNotContact
+                      ? `Blocked from campaigns (${lead.suppressionReason || "MANUAL_DNC"})`
+                      : "Eligible to receive campaign & workflow emails"}
+                  </p>
+                </div>
+                {isMember && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(lead.isSuppressed || lead.doNotContact)}
+                    disabled={togglingDnc}
+                    onClick={handleToggleDnc}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+                      lead.isSuppressed || lead.doNotContact
+                        ? "bg-red-500"
+                        : darkMode
+                          ? "bg-slate-700"
+                          : "bg-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        lead.isSuppressed || lead.doNotContact ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                )}
+              </div>
+            </UptoCard>
+          </div>
         </div>
       </div>
 
@@ -235,7 +344,8 @@ const LeadDetail = () => {
           {isMember && (
             <div className="mb-3">
               <UptoTextarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" />
-              <div className="mt-2 flex justify-end">
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <VoiceNoteButton onText={appendVoiceText} />
                 <UptoButton onClick={addNote}><MessageSquare className="h-4 w-4" /> Add note</UptoButton>
               </div>
             </div>
@@ -326,7 +436,7 @@ const LeadDetail = () => {
                 {isMember && (
                   <UptoButton
                     variant="secondary"
-                    onClick={handleEnrichLead}
+                    onClick={() => setEnrichOpen(true)}
                     disabled={enriching}
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${enriching ? "animate-spin" : ""}`} />
@@ -524,7 +634,7 @@ const LeadDetail = () => {
               </p>
               {isMember && (
                 <div className="mt-4">
-                  <UptoButton onClick={handleEnrichLead} disabled={enriching}>
+                  <UptoButton onClick={() => setEnrichOpen(true)} disabled={enriching}>
                     <Sparkles className={`h-4 w-4 ${enriching ? "animate-spin" : ""}`} />
                     {enriching ? "Enriching Lead…" : "Enrich Lead Now"}
                   </UptoButton>
@@ -534,15 +644,72 @@ const LeadDetail = () => {
           )}
         </UptoCard>
       </div>
+        {lead.nextBestAction && (
+        <div
+          className={`mt-4 rounded-xl border p-4 ${
+            darkMode
+              ? "border-teal-800/60 bg-teal-950/20"
+              : "border-teal-200 bg-teal-50/70"
+          }`}
+        >
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles className="h-4 w-4 text-teal-500" />
+            <h3 className={`text-sm font-semibold ${s.heading}`}>
+              Next Best Action
+            </h3>
+          </div>
+
+          <p className={`text-sm font-semibold ${s.heading}`}>
+            {lead.nextBestAction.title}
+          </p>
+
+          <p className={`mt-1 text-sm ${s.muted}`}>
+            {lead.nextBestAction.suggestion}
+          </p>
+
+          {lead.nextBestAction.reminderAt && (
+            <p className={`mt-2 text-xs font-medium ${s.heading}`}>
+              Suggested reminder date:{" "}
+              {new Date(lead.nextBestAction.reminderAt).toLocaleDateString()}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-4">
-  <UptoSectionHeading
-    label="Reply Intelligence"
-    hint={`${lead.replyIntelligence?.length || 0} replies`}
-    darkMode={darkMode}
-  />
+        <UptoSectionHeading
+          label="Reply Intelligence"
+          hint={`${lead.replyIntelligence?.length || 0} replies`}
+          darkMode={darkMode}
+        />
 
   <UptoCard>
+    <div className="mb-5 space-y-3">
+      <label className={`block text-sm font-medium ${s.heading}`}>
+        Analyze a lead reply
+      </label>
+      <textarea
+        value={manualReply}
+        onChange={(e) => setManualReply(e.target.value)}
+        placeholder="Paste the reply received from this lead..."
+        rows={4}
+        disabled={analyzingReply}
+        className={`w-full rounded-xl border p-3 text-sm outline-none focus:ring-2 focus:ring-teal-500 ${
+          darkMode
+            ? "border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500"
+            : "border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
+        }`}
+      />
+      <div className="flex justify-end">
+        <UptoButton
+          onClick={handleAnalyzeReply}
+          disabled={analyzingReply || !manualReply.trim()}
+        >
+          <Bot className={`h-4 w-4 ${analyzingReply ? "animate-pulse" : ""}`} />
+          {analyzingReply ? "Analyzing Reply..." : "Analyze Reply"}
+        </UptoButton>
+      </div>
+    </div>
     {lead.replyIntelligence?.length ? (
       <div className="space-y-4">
         {lead.replyIntelligence.map((reply) => (
@@ -560,6 +727,11 @@ const LeadDetail = () => {
               <UptoBadge tone="info">
                 {reply.sentiment || "NEUTRAL"}
               </UptoBadge>
+              {reply.analysisSource === "keyword_fallback" && (
+                <UptoBadge tone="warning">
+                  Keyword-based fallback
+                </UptoBadge>
+              )}
 
               <span className={`text-xs ${s.muted}`}>
                 {new Date(reply.createdAt).toLocaleString()}
@@ -573,6 +745,16 @@ const LeadDetail = () => {
                 </p>
                 <p className={`mt-1 whitespace-pre-wrap text-sm ${s.body}`}>
                   {reply.body}
+                </p>
+              </div>
+            )}
+            {reply.rejectionReason && (
+              <div className="mt-3">
+                <p className={`text-xs font-medium ${s.muted}`}>
+                  Rejection Reason
+                </p>
+                <p className={`mt-1 text-sm ${s.body}`}>
+                  {reply.rejectionReason}
                 </p>
               </div>
             )}
@@ -642,6 +824,20 @@ const LeadDetail = () => {
           ) : <p className={`text-sm ${s.muted}`}>No activity recorded yet.</p>}
         </UptoCard>
       </div>
+      <EnrichConfirmDialog
+        open={enrichOpen}
+        lead={lead}
+        busy={enriching}
+        onCancel={() => !enriching && setEnrichOpen(false)}
+        onConfirm={handleEnrichLead}
+      />
+      <TagManagerModal
+        open={tagModalOpen}
+        tags={allTags}
+        canDelete={isAdmin}
+        onClose={() => setTagModalOpen(false)}
+        onChanged={refreshTags}
+      />
     </UptoPage>
   );
 };

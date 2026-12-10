@@ -1,5 +1,6 @@
 // Background jobs. All time-based work runs in a single scheduler with safety guards
 // so a slow iteration never overlaps the next one.
+const { getSuppression } = require("../services/suppressionService");
 const cron = require("node-cron");
 const { prisma } = require("../config/postgres");
 const { AppError } = require("../middleware/errorHandler");
@@ -100,6 +101,7 @@ const tasks = {
               id: true,
               name: true,
               email: true,
+              doNotContact: true,
               status: true,
               source: true,
               assignedToId: true,
@@ -160,6 +162,43 @@ const tasks = {
             continue;
           }
 
+          // Check suppression list before every send (including queue retries)
+          const suppression = await getSuppression(enrollment.sequence.orgId, enrollment.email);
+          if (suppression) {
+            await prisma.sequenceEnrollment.update({
+              where: { id: enrollment.id },
+              data: {
+                status: suppression.reason === "BOUNCED" ? "BOUNCED" : "STOPPED",
+                nextRunAt: null,
+              },
+            });
+
+            logger.info("job.sequence.suppressed_skip", {
+              enrollmentId: enrollment.id,
+              orgId: enrollment.sequence.orgId,
+              email: enrollment.email,
+              reason: suppression.reason,
+            });
+
+            continue;
+          }
+
+          if (enrollment.lead?.doNotContact) {
+            await prisma.sequenceEnrollment.update({
+              where: { id: enrollment.id },
+              data: { status: "STOPPED", nextRunAt: null },
+            });
+
+            logger.info("job.sequence.suppressed_skip", {
+              enrollmentId: enrollment.id,
+              orgId: enrollment.sequence.orgId,
+              email: enrollment.email,
+              reason: "MANUAL_DNC",
+            });
+
+            continue;
+          }
+
           const stopEvent = await prisma.emailEvent.findFirst({
             where: {
               orgId: enrollment.sequence.orgId,
@@ -169,7 +208,11 @@ const tasks = {
             orderBy: { createdAt: "desc" },
           });
 
-          if (stopEvent) {
+          const isSoftBounce =
+            stopEvent?.type === "BOUNCED" &&
+            ["soft", "transient"].includes(String(stopEvent.metadata?.bounceType || "").toLowerCase());
+
+          if (stopEvent && !isSoftBounce) {
             const stopStatus = stopEvent.type === "BOUNCED" ? "BOUNCED" : "REPLIED";
 
             await prisma.sequenceEnrollment.update({
@@ -214,10 +257,17 @@ const tasks = {
           });
 
           // Call the Gemini-powered sender
+          let sendErrorReason = null;
+          // Same id is used for the tracking pixel/links and the SENT event, so opens/clicks match.
+          const trackingMessageId = `${Date.now()}-${enrollment.id}`;
           const sent = await sendCampaignEmail({
             lead: enrollment.lead,
             campaign,
             enrollment,
+            messageId: trackingMessageId,
+            onError: (msg) => {
+              sendErrorReason = msg;
+            },
           });
 
           if (!sent) {
@@ -225,6 +275,7 @@ const tasks = {
               enrollmentId: enrollment.id,
               email: enrollment.email,
               step: enrollment.currentStep,
+              error: sendErrorReason,
             });
 
             // Retry with increasing backoff, then give up and mark the enrollment FAILED.
@@ -242,6 +293,7 @@ const tasks = {
                 email: enrollment.email,
                 attempts: currentRetries,
                 maxAllowed: MAX_CAMPAIGN_RETRY_ATTEMPTS,
+                error: sendErrorReason,
               });
             } else {
               // 3m, 6m, 12m, ... capped at 60 minutes.
@@ -272,7 +324,14 @@ const tasks = {
               type: "SENT",
               recipient: enrollment.email,
               subject: campaign.name || "Campaign Email",
-              messageId: `${Date.now()}-${enrollment.id}`,
+              messageId: trackingMessageId,
+              metadata: {
+                sequenceId: enrollment.sequenceId,
+                campaignId: campaign.id,
+                enrollmentId: enrollment.id,
+                leadId: enrollment.leadId || null,
+                step: enrollment.currentStep,
+              },
             },
           });
 

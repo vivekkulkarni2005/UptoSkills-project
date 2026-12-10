@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { integrationMarketplaceService } from "@/services";
-import { useUptoStyles, UptoPage, UptoHero, UptoSectionHeading, UptoButton, UptoBadge, UptoSpinner, UptoError, UptoEmptyState, UptoCard } from "@/components/UI/UptoHooks";
+import { useUptoStyles, UptoPage, UptoHero, UptoSectionHeading, UptoButton, UptoInput, UptoBadge, UptoSpinner, UptoError, UptoEmptyState, UptoCard } from "@/components/UI/UptoHooks";
 import { Plug, Plus, RefreshCw, Trash2, MessageSquare, Mail, Calendar, Linkedin, Video, CreditCard, Briefcase, Workflow, Star, Settings, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
+import IntegrationStatusPanel from "@/components/leads/IntegrationStatusPanel";
 
 const ICON_MAP = { MessageSquare, Mail, Calendar, Linkedin, Video, CreditCard, Briefcase, Workflow };
 
@@ -84,6 +85,8 @@ const Integrations = () => {
   return (
     <UptoPage>
       <UptoHero title="Integrations" subtitle="Connect Fintrix to your favorite tools." darkMode={darkMode} />
+
+      <div className="mb-4"><IntegrationStatusPanel /></div>
 
       {loading ? <UptoSpinner /> : (
         <>

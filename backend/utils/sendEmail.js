@@ -38,7 +38,10 @@ const getSmtpTransporter = () => {
   return smtpTransporter;
 };
 
-const sendEmail = async ({ to, subject, html, text, from: requestedFrom }) => {
+const sendEmail = async ({ to, subject, html, text, from: requestedFrom, unsubscribeUrl }) => {
+  if (process.env.NODE_ENV === "test" || process.env.npm_lifecycle_event === "test") {
+    return { skipped: true };
+  }
   const transporter = getSmtpTransporter();
 
   if (!transporter) {
@@ -75,6 +78,8 @@ const sendEmail = async ({ to, subject, html, text, from: requestedFrom }) => {
     const frontendUrl = (
       process.env.FRONTEND_URL || "http://localhost:5173"
     ).replace(/\/$/, "");
+    const unsubMatch = String(html || "").match(/href="(https?:\/\/[^"]+\/unsubscribe\?token=[^"]+)"/i);
+    const listUnsubscribeUrl = unsubscribeUrl || (unsubMatch && unsubMatch[1]) || `${frontendUrl}/notifications-prefs`;
 
     const info = await transporter.sendMail({
       from,
@@ -84,7 +89,7 @@ const sendEmail = async ({ to, subject, html, text, from: requestedFrom }) => {
       text: text || subject,
       replyTo: process.env.EMAIL_REPLY_TO || smtpConfig.user,
       headers: {
-        "List-Unsubscribe": `<${frontendUrl}/notifications-prefs>`,
+        "List-Unsubscribe": `<${listUnsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         "X-Entity-Ref-ID": `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },

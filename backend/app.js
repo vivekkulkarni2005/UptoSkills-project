@@ -76,6 +76,7 @@ const userRoutes = require("./routes/userRoutes");
 const webhookRoutes = require("./routes/webhookRoutes");
 const webhookIncomingRoutes = require("./routes/webhookIncomingRoutes");
 const workflowRoutes = require("./routes/workflowRoutes");
+const suppressionRoutes = require("./routes/suppressionRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 const pushRoutes = require("./routes/pushRoutes");
 
@@ -203,6 +204,7 @@ app.use("/api/calendar", calendarRoutes);
 app.use("/api/templates", templateRoutes);
 app.use("/api/sequences", sequenceRoutes);
 app.use("/api/workflows", workflowRoutes);
+app.use("/api/suppressions", suppressionRoutes);
 app.use("/api/custom-fields", customFieldRoutes);
 app.use("/api/comments", commentRoutes);
 app.use("/api/notification-preferences", notificationPrefRoutes);

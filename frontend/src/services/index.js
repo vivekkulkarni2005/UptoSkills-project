@@ -3,6 +3,14 @@ export const leadService = {
   list: (params) => unwrapList(api.get("/leads", { params })),
   stats: () => unwrap(api.get("/leads/stats")),
   get: (id) => unwrap(api.get(`/leads/${id}`)),
+  analyzeReply: (id, body) =>
+  unwrap(
+    api.post(
+      `/leads/${id}/replies/analyze`,
+      { body },
+      { timeout: 70000 }
+    )
+  ),
   enrich: (id) => unwrap(api.post(`/leads/${id}/enrich`)),
   create: (data) => unwrap(api.post("/leads", data)),
   update: (id, data) => unwrap(api.patch(`/leads/${id}`, data)),
@@ -20,7 +28,20 @@ export const leadService = {
   myTasks: (params) => unwrapList(api.get("/lead-tasks/me/tasks", { params })),
   activity: (leadId, params) => unwrapList(api.get(`/lead-activity/${leadId}/activity`, { params })),
   import: (csv) => unwrap(api.post("/csv/leads/import", { csv })),
-  find: (searchQuery) => unwrap(api.post("/leads/find", { searchQuery })),
+  find: (searchQuery, searchType) =>
+    unwrap(api.post("/leads/find", searchType ? { searchQuery, searchType } : { searchQuery })),
+  ingestStart: (file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return unwrap(api.post("/leads/ingest", fd, { headers: { "Content-Type": "multipart/form-data" }, timeout: 60000 }));
+  },
+  ingestStatus: (jobId) => unwrap(api.get(`/leads/ingest/${jobId}`)),
+  ingestSave: (jobId, rows) => unwrap(api.post(`/leads/ingest/${jobId}/save`, rows ? { rows } : {})),
+  candidates: (search = "") => unwrap(api.get("/leads/find/candidates", { params: search ? { search } : {} })),
+  dismissCandidates: (keys) => unwrap(api.post("/leads/find/candidates/dismiss", { keys })),
+  findSlot: () => unwrap(api.get("/leads/find/slot")),
+  getFindPreferences: () => unwrap(api.get("/leads/find/preferences")),
+  saveFindPreferences: (data) => unwrap(api.put("/leads/find/preferences", data)),
   getFindStatus: (jobId) => unwrap(api.get(`/leads/find/${jobId}`)),
   confirmFind: (jobId, selectedLeads) => unwrap(api.post(`/leads/find/${jobId}/confirm`, { selectedLeads })),
   exportUrl: (filters = {}) => {
@@ -111,6 +132,8 @@ export const notificationService = {
   list: (params) => unwrap(api.get("/notifications", { params })),
   markRead: (id) => unwrap(api.patch(`/notifications/${id}/read`)),
   markAllRead: () => unwrap(api.patch("/notifications/read-all")),
+  remove: (id) => unwrap(api.delete(`/notifications/${id}`)),
+  removeAll: () => unwrap(api.delete("/notifications")),
   unreadCount: async () => {
     const data = await unwrap(api.get("/notifications", { params: { limit: 1 } }));
     return data?.summary?.unreadCount || 0;
@@ -138,6 +161,7 @@ export const twoFactorService = {
 
 export const integrationService = {
   list: () => unwrap(api.get("/integrations")),
+  status: () => unwrap(api.get("/integrations/status")),
   import: (provider, items) => unwrap(api.post("/integrations/import", { provider, items })),
 };
 
@@ -491,4 +515,21 @@ export const intelService = {
 export const pushService = {
   subscribe: (token) => unwrap(api.post("/push/subscribe", { token })),
   notify: (data) => unwrap(api.post("/push/notify", data)),
+};
+
+export const suppressionService = {
+  validateToken: (token) =>
+    unwrap(api.get("/suppressions/public/unsubscribe", { params: { token } })),
+  confirmUnsubscribe: (token) =>
+    unwrap(api.post("/suppressions/public/unsubscribe", { token })),
+  list: (params) => unwrapList(api.get("/suppressions", { params })),
+  add: (data) => unwrap(api.post("/suppressions", data)),
+  remove: (id) => unwrap(api.delete(`/suppressions/${id}`)),
+  toggleLeadDnc: (leadId, doNotContact) =>
+    unwrap(
+      api.patch(
+        `/suppressions/lead/${leadId}/dnc`,
+        typeof doNotContact === "boolean" ? { doNotContact } : {}
+      )
+    ),
 };

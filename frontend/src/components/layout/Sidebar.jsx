@@ -6,7 +6,7 @@ import {
   Calendar, Zap, Workflow, Sparkles, Bell, Plug,
   TrendingUp, Search, Package, FileText as QuoteIcon, BookOpen, TrendingUp as AnalyticsIcon,
   UsersRound, Map, Target, DollarSign, Phone, FolderOpen, FileSignature,
-  MessageCircle, Ticket, Megaphone, Heart, Brain, X,
+  MessageCircle, Ticket, Megaphone, Heart, Brain, Ban, X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import "./sidebar.css";
@@ -69,6 +69,7 @@ const NAV = [
     { name: "Data & privacy", icon: Shield, path: "/data" },
   ]},
   { name: "Audit log", icon: Shield, path: "/audit", adminOnly: true },
+  { name: "Suppression list", icon: Ban, path: "/settings/suppressions" },
   { name: "Settings", icon: Settings, path: "/settings" },
 ];
 

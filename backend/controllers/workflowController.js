@@ -106,9 +106,27 @@ const executeActions = async (actions, context) => {
         });
         log.push({ action: action.type, status: "ok" });
       } else if (action.type === "SEND_EMAIL" && action.to) {
-        const { sendEmail } = require("../utils/sendEmail");
-        await sendEmail({ to: action.to, subject: action.subject || "Workflow email", html: action.body || "" });
-        log.push({ action: action.type, status: "ok" });
+        const { getSuppression, appendUnsubscribeFooter } = require("../services/suppressionService");
+        const logger = require("../utils/logger");
+        const suppression = await getSuppression(context.orgId, action.to);
+        if (suppression) {
+          logger.info("workflow.email.suppressed_skip", {
+            orgId: context.orgId,
+            email: action.to,
+            reason: suppression.reason,
+            workflowName: context.workflowName,
+          });
+          log.push({ action: action.type, status: "skipped", reason: `suppressed:${suppression.reason}` });
+        } else {
+          const { sendEmail } = require("../utils/sendEmail");
+          const html = appendUnsubscribeFooter(action.body || "", {
+            orgId: context.orgId,
+            email: action.to,
+            leadId: context.leadId || null,
+          });
+          await sendEmail({ to: action.to, subject: action.subject || "Workflow email", html });
+          log.push({ action: action.type, status: "ok" });
+        }
       } else {
         log.push({ action: action.type, status: "skipped", reason: "missing context" });
       }

@@ -5,6 +5,7 @@ const asyncHandler = require("../utils/asyncHandler");
 const response = require("../utils/response");
 const { AppError } = require("../middleware/errorHandler");
 const { prisma } = require("../config/postgres");
+const { handleBounce } = require("../services/suppressionService");
 
 const verifySignature = (payload, signature, secret) => {
   const hmac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
@@ -105,6 +106,34 @@ const incoming = asyncHandler(async (req, res) => {
     console.error("Reply intelligence failed:", error.message);
   }
 }
+
+  if (event === "EMAIL_BOUNCED" || event === "email.bounced" || event === "BOUNCED") {
+    const { orgId, recipient, email, subject, messageId, bounceType, type } = data || {};
+    const targetEmail = recipient || email;
+    if (targetEmail) {
+      await prisma.emailEvent.create({
+        data: {
+          orgId: orgId ? Number(orgId) : null,
+          type: "BOUNCED",
+          recipient: targetEmail,
+          subject: subject || null,
+          messageId: messageId || null,
+          metadata: {
+            bounceType: bounceType || type || "hard",
+            source: "incoming_webhook",
+          },
+        },
+      });
+
+      if (orgId) {
+        await handleBounce({
+          orgId: Number(orgId),
+          email: targetEmail,
+          bounceType: bounceType || type || "hard",
+        }).catch(() => {});
+      }
+    }
+  }
 
   return response.success(res, {
     received: true,

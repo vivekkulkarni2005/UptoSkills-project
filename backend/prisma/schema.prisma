@@ -38,6 +38,7 @@ model User {
   twoFactorSecret           String?
   twoFactorBackupCodes      String?
   customFields              Json?                    @default("{}")
+  findLeadsPreferences      Json?
   avatar                    String?
   googleId                  String?                  @unique
   provider                  String?
@@ -139,8 +140,10 @@ model Organization {
   winLossRecords          WinLossRecord[]
   workflows               Workflow[]
   sequenceEnrollments     SequenceEnrollment[]
+  suppressions            Suppression[]
 
   @@map("organizations")
+  findLeadCandidates      FindLeadCandidate[]
 }
 
 model OrgMembership {
@@ -269,6 +272,7 @@ model Lead {
   status          LeadStatus     @default(new)
   source          LeadSource     @default(other)
   followupSent    Boolean        @default(false)
+  doNotContact    Boolean        @default(false)
   contactedAt     DateTime?
   engagement      Json?
   score           Int            @default(0)
@@ -1476,4 +1480,49 @@ enum EmailEventType {
   COMPLAINED
   UNSUBSCRIBED
   REPLIED
+}
+
+// Leads found by Find Leads / discovery, saved here so the list opens instantly (no scraper call).
+// A row becomes a CRM lead only when the user confirms it (then addedToCrm = true).
+model FindLeadCandidate {
+  id         Int          @id @default(autoincrement())
+  orgId      Int
+  emailKey   String
+  email      String?
+  hrName     String?
+  company    String?
+  jobTitle   String?
+  location   String?
+  score      Int          @default(0)
+  isNew      Boolean      @default(false)
+  addedToCrm Boolean      @default(false)
+  dismissed  Boolean      @default(false)
+  data       Json
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, emailKey])
+  @@index([orgId, addedToCrm, score])
+  @@map("find_lead_candidates")
+}
+
+model Suppression {
+  id        Int               @id @default(autoincrement())
+  orgId     Int
+  email     String
+  reason    SuppressionReason
+  createdAt DateTime          @default(now())
+  createdBy Int?
+  org       Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, email])
+  @@index([orgId])
+  @@map("suppressions")
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBED
+  BOUNCED
+  MANUAL_DNC
 }

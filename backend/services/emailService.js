@@ -1,3 +1,4 @@
+const { trackLinks, addOpenPixel } = require("../utils/emailTracking");
 /**
  * emailService.js
  *
@@ -18,6 +19,7 @@
  */
 
 const nodemailer = require("nodemailer");
+const { appendUnsubscribeFooter } = require("./suppressionService");
 const {
   personalizeCampaignEmail,
 } = require("./aiEmailService");
@@ -80,6 +82,8 @@ const send = async ({ to, subject, html, text }) => {
     `"SalesForge Notifications" <${sender}>`;
 
   const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const unsubMatch = String(html || "").match(/href="(https?:\/\/[^"]+\/unsubscribe\?token=[^"]+)"/i);
+  const listUnsubscribeUrl = (unsubMatch && unsubMatch[1]) || `${frontendUrl}/notifications-prefs`;
 
   try {
     const info = await transporter.sendMail({
@@ -92,7 +96,7 @@ const send = async ({ to, subject, html, text }) => {
       replyTo: process.env.EMAIL_REPLY_TO || sender,
       headers: {
         // List-Unsubscribe is required by Gmail/Yahoo for bulk senders
-        "List-Unsubscribe":      `<${frontendUrl}/notifications-prefs>`,
+        "List-Unsubscribe":      `<${listUnsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         // Unique message ID prevents deduplication false-positives
         "X-Entity-Ref-ID": `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -159,12 +163,14 @@ const verifyConnection = async () => {
  * @param {object} opts.enrollment
  * @returns {Promise<boolean>}
  */
-const sendCampaignEmail = async ({ lead, campaign, enrollment }) => {
+const sendCampaignEmail = async ({ lead, campaign, enrollment, onError, messageId }) => {
 const recipientEmail = lead?.email || enrollment?.email;
 
 if (!recipientEmail) {
-console.warn("[EmailService] Campaign email skipped: recipient email missing.");
-return false;
+  const msg = "Recipient email missing";
+  console.warn("[EmailService] Campaign email skipped: recipient email missing.");
+  if (typeof onError === "function") onError(msg);
+  return false;
 }
 
 try {
@@ -240,19 +246,40 @@ const escapeHtml = (value) => String(value)
   .replace(/"/g, "&quot;")
   .replace(/'/g, "&#39;");
 
-return await send({
+const rawHtml = escapeHtml(generated.body).replace(/\r?\n/g, "<br>");
+// Links in the body become signed click-tracking links (needs messageId from the caller).
+const trackedBody = messageId
+  ? trackLinks(rawHtml, { messageId, to: recipientEmail })
+  : rawHtml;
+const footerHtml = appendUnsubscribeFooter(trackedBody, {
+  orgId: enrollment?.sequence?.orgId || campaign?.orgId || lead?.orgId || null,
+  email: recipientEmail,
+  leadId: lead?.id || enrollment?.leadId || null,
+});
+// Open-tracking pixel goes last so it is the final element of the email.
+const htmlWithFooter = messageId
+  ? addOpenPixel(footerHtml, { messageId, to: recipientEmail })
+  : footerHtml;
+
+const sentOk = await send({
   to: recipientEmail,
   subject: generated.subject,
-  html: escapeHtml(generated.body).replace(/\r?\n/g, "<br>"),
+  html: htmlWithFooter,
   text: generated.body,
 });
 
+if (!sentOk && typeof onError === "function") {
+  onError("SMTP server rejected or failed to deliver email");
+}
+
+return sentOk;
+
 } catch (error) {
-console.error(
-"[EmailService] Campaign email send failed:",
-error.message || error
-);
-return false;
+  const errMsg = error?.message || String(error);
+  console.error("[EmailService] Campaign email send failed:", errMsg);
+  if (typeof onError === "function") onError(errMsg);
+  return false;
+
 }
 };
 module.exports = {

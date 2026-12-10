@@ -310,25 +310,42 @@ const kanbanView = asyncHandler(async (req, res) => {
   return response.success(res, byStage);
 });
 
+const sumAmount = (deals) => deals.reduce((s, d) => s + (Number(d.amount) || 0), 0);
+
 const metrics = asyncHandler(async (req, res) => {
   const orgId = req.orgId;
-  const [total, won, lost, open, sumAmount, wonAmount, lostAmount] = await Promise.all([
+  const [total, won, lost, openDeals, wonAgg, lostAgg] = await Promise.all([
     prisma.deal.count({ where: { orgId } }),
     prisma.deal.count({ where: { orgId, status: "COMPLETED" } }),
     prisma.deal.count({ where: { orgId, status: "INACTIVE" } }),
-    prisma.deal.count({ where: { orgId, status: "ACTIVE" } }),
-    prisma.deal.aggregate({ where: { orgId, status: "ACTIVE" }, _sum: { amount: true } }),
+    prisma.deal.findMany({
+      where: { orgId, status: "ACTIVE" },
+      select: { amount: true, probability: true },
+    }),
     prisma.deal.aggregate({ where: { orgId, status: "COMPLETED" }, _sum: { amount: true } }),
     prisma.deal.aggregate({ where: { orgId, status: "INACTIVE" }, _sum: { amount: true } }),
   ]);
-  const wonRate = total > 0 ? Math.round((won / total) * 100) : 0;
-  const weightedPipeline = (sumAmount._sum.amount || 0) * 0.5; // rough weighted estimate
+
+  const prob = (d) => Number(d.probability) || 0;
+  const commitDeals = openDeals.filter((d) => prob(d) >= 75);
+  const bestCaseDeals = openDeals.filter((d) => prob(d) >= 50);
+
+  const open = { count: openDeals.length, amount: sumAmount(openDeals) };
+  const weightedPipeline = Math.round(
+    openDeals.reduce((s, d) => s + (Number(d.amount) || 0) * (prob(d) / 100), 0)
+  );
+
   return response.success(res, {
-    total, won, lost, open,
-    pipelineValue: sumAmount._sum.amount || 0,
-    wonValue: wonAmount._sum.amount || 0,
-    lostValue: lostAmount._sum.amount || 0,
-    wonRate,
+    total,
+    won,
+    lost,
+    open,
+    commit: { count: commitDeals.length, amount: sumAmount(commitDeals) },
+    bestCase: { count: bestCaseDeals.length, amount: sumAmount(bestCaseDeals) },
+    pipelineValue: open.amount,
+    wonValue: wonAgg._sum.amount || 0,
+    lostValue: lostAgg._sum.amount || 0,
+    wonRate: total > 0 ? Math.round((won / total) * 100) : 0,
     weightedPipeline,
   });
 });

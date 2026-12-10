@@ -2,6 +2,8 @@ import React, { useLayoutEffect } from "react";
 import {
   BrowserRouter, Routes, Route, Navigate, useLocation,
 } from "react-router-dom";
+import Unsubscribe from "../pages/Auth/Unsubscribe";
+import SuppressionList from "../pages/Dashboard/SuppressionList";
 import ErrorBoundary from "../ErrorBoundary";
 import { useAuth } from "@/context/AuthContext";
 import { ChatProvider } from "@/context/ChatContext";
@@ -89,6 +91,7 @@ const App = () => (
         <Route path="/reset-password" element={<Navigate to="/login" replace />} />
         <Route path="/admin-login" element={<ErrorBoundary><AdminLogin /></ErrorBoundary>} />
         <Route path="/invite/accept" element={<ErrorBoundary><AcceptInvite /></ErrorBoundary>} />
+        <Route path="/unsubscribe" element={<ErrorBoundary><Unsubscribe /></ErrorBoundary>} />
 
         <Route element={<RequireAuth><ErrorBoundary><DashboardLayout /></ErrorBoundary></RequireAuth>}>
           <Route path="/dashboard" element={<Dashboard />} />
@@ -166,6 +169,7 @@ const App = () => (
           <Route path="/settings" element={<Settings1 />} />
           <Route path="/settings/sessions" element={<Sessions />} />
           <Route path="/settings/2fa" element={<TwoFactor />} />
+          <Route path="/settings/suppressions" element={<SuppressionList />} />
 
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/Maindashboard" element={<Navigate to="/dashboard" replace />} />

@@ -78,6 +78,7 @@ api.interceptors.response.use(
       window.location.pathname.startsWith("/admin") ||
       window.location.pathname.startsWith("/admin-login")
     );
+    const isOnPublicUnsubscribe = typeof window !== "undefined" && window.location.pathname.startsWith("/unsubscribe");
 
     if (status === 401 && !isAuthRequest) {
       tokenStore.clear();
@@ -92,7 +93,8 @@ api.interceptors.response.use(
       if (
         typeof window !== "undefined" &&
         !window.location.pathname.startsWith("/login") &&
-        !isOnAdminPage
+        !isOnAdminPage &&
+        !isOnPublicUnsubscribe
       ) {
         window.location.href = "/login";
       }

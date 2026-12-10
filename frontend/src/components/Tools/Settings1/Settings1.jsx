@@ -308,6 +308,35 @@ const Settings1 = () => {
           <TogglePill checked={publicprofile} onChange={setPublicprofile} dark={dark} />
         </div>
 
+        {/* Email Deliverability */}
+        <SectionHeading icon={<FaShieldAlt />} label="Email Deliverability" dark={dark} />
+
+        <div style={rowStyle}>
+          <div>
+            <div style={rowLabel}>Suppression List</div>
+            <div style={{ fontSize: 12, color: subtext, marginTop: 2 }}>
+              Manage unsubscribed, bounced, and Do Not Contact addresses
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/settings/suppressions")}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 10,
+              border: "none",
+              background: "linear-gradient(90deg, #17AA97, #0e8870)",
+              color: "#fff",
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            Manage
+          </button>
+        </div>
+
         {/* ── Save ─────────────────────────────────────────────────────── */}
         <button
           onClick={saveSettings}

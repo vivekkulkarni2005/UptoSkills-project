@@ -23,6 +23,10 @@ prisma.lead = {
 };
 prisma.emailEvent = {
   findMany: mock.fn(async () => []),
+  findFirst: mock.fn(async () => null),
+};
+prisma.auditLog = {
+  count: mock.fn(async () => 0),
 };
 
 const leadEnrichmentService = require("../services/leadEnrichmentService");

@@ -23,11 +23,13 @@ if sys.platform == "win32":
 
 
 TARGET_PLATFORMS = [
-    {"name": "Naukri", "query_suffix": "site:naukri.com", "domains": ["naukri.com"]},
-    {"name": "Indeed", "query_suffix": "site:indeed.com", "domains": ["indeed.com"]},
-    {"name": "Instahyre", "query_suffix": "site:instahyre.com", "domains": ["instahyre.com"]},
-    {"name": "Foundit", "query_suffix": "site:foundit.in", "domains": ["foundit.in", "monsterindia.com"]},
-    {"name": "Wellfound", "query_suffix": "site:wellfound.com", "domains": ["wellfound.com"]},
+    {"name": "Naukri", "query_suffix": "site:naukri.com/job-listings-", "domains": ["naukri.com"], "listing_path_pattern": r"/job-listings-[^/]+"},
+    {"name": "Indeed", "query_suffix": "site:indeed.com/viewjob", "domains": ["indeed.com"], "listing_path_pattern": r"/viewjob", "listing_query_param": "jk"},
+    {"name": "Instahyre", "query_suffix": "site:instahyre.com/job/", "domains": ["instahyre.com"], "listing_path_pattern": r"/job/[^/]+"},
+    {"name": "Foundit", "query_suffix": "site:foundit.in/job/", "domains": ["foundit.in", "monsterindia.com"], "listing_path_pattern": r"/job/[^/]+"},
+    {"name": "Wellfound", "query_suffix": "site:wellfound.com/company/", "domains": ["wellfound.com"], "listing_path_pattern": r"/company/[^/]+/jobs/[^/]+"},
+    {"name": "LinkedIn", "query_suffix": "site:linkedin.com/jobs/view", "domains": ["linkedin.com"], "path_prefix": "/jobs/view/", "listing_path_pattern": r"/jobs/view/\d+"},
+    {"name": "Internshala", "query_suffix": "site:internshala.com/internship/detail", "domains": ["internshala.com"], "listing_path_pattern": r"/(?:internship|job)/detail/[^/]+"},
     {"name": "GitHub Careers", "query_suffix": "careers site:github.com", "domains": ["github.com"]},
     {"name": "Google Jobs", "query_suffix": "jobs apply", "domains": []},
 ]
@@ -135,7 +137,36 @@ def calculate_lead_score(lead: dict) -> int:
 SERPER_URL = "https://google.serper.dev/search"
 
 
-def harvest_links_for_platform(base_query: str, platform: dict) -> list:
+def is_job_url_for_platform(url: str, platform: dict) -> bool:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        domains = platform.get("domains", [])
+        if domains and not any(hostname == domain or hostname.endswith(f".{domain}") for domain in domains):
+            return False
+        path_prefix = platform.get("path_prefix")
+        if path_prefix and not parsed.path.startswith(path_prefix):
+            return False
+        return bool(parsed.scheme in ("http", "https") and hostname)
+    except (TypeError, ValueError):
+        return False
+
+
+def is_individual_job_url(url: str, platform: dict) -> bool:
+    pattern = platform.get("listing_path_pattern")
+    if not pattern:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+        if not re.fullmatch(pattern, parsed.path.rstrip("/") or "/"):
+            return False
+        query_param = platform.get("listing_query_param")
+        return not query_param or bool(urllib.parse.parse_qs(parsed.query).get(query_param))
+    except (TypeError, ValueError):
+        return False
+
+
+def harvest_links_for_platform(base_query: str, platform: dict, listing_only: bool = False) -> list:
     api_key = os.environ.get("SERPER_API_KEY")
     if not api_key:
         raise RuntimeError("SERPER_API_KEY is not set on the scraper service")
@@ -154,8 +185,15 @@ def harvest_links_for_platform(base_query: str, platform: dict) -> list:
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        if e.code in (400, 401, 402, 403, 429):
-            raise RuntimeError(f"Search API error {e.code}: API key invalid or credits exhausted")
+        known_errors = {
+            400: "request was rejected",
+            401: "API key is invalid or unauthorized",
+            402: "API credits are exhausted",
+            403: "API access is forbidden",
+            429: "API rate limit was reached",
+        }
+        if e.code in known_errors:
+            raise RuntimeError(f"Search API error {e.code}: {known_errors[e.code]}")
         print(f"    [-] Search failed for {platform['name']}: HTTP {e.code}")
         return []
     except Exception as e:
@@ -170,7 +208,9 @@ def harvest_links_for_platform(base_query: str, platform: dict) -> list:
         lower_u = url.lower()
         if not url or url in seen_urls:
             continue
-        if platform["domains"] and not any(d in lower_u for d in platform["domains"]):
+        if not is_job_url_for_platform(url, platform):
+            continue
+        if listing_only and not is_individual_job_url(url, platform):
             continue
         if any(noise in lower_u for noise in ["/privacy", "/terms", "/about", "/press", "login", "signup", "/faq"]):
             continue
@@ -354,11 +394,6 @@ def extract_page_contacts(page, page_text: str, company: str) -> str:
         if unique:
             return " | ".join(unique[:3])
 
-    if company and company not in ["Company", "Unknown", "None"]:
-        clean_name = re.sub(r'[^a-zA-Z0-9]', '', company.lower())
-        if 3 <= len(clean_name) <= 20:
-            return f"Inferred (unverified): careers@{clean_name}.com"
-
     return "Not Disclosed"
 
 
@@ -418,14 +453,22 @@ def scrape_job_page(page, url: str, platform_name: str, query: str = "", fallbac
                 continue
 
         if not lead["JOB TITLE"]:
-            t_el = page.query_selector('h1, [data-testid*="title"], [class*="job-title"], [class*="jd-header-title"]')
+            t_el = page.query_selector(
+                '.top-card-layout__title, .topcard__title, h1, '
+                '[data-testid*="title"], [class*="job-title"], [class*="jd-header-title"]'
+            )
             if t_el: lead["JOB TITLE"] = t_el.inner_text().strip()
 
         if not lead["JOB TITLE"] and fallback_title:
             lead["JOB TITLE"] = fallback_title
 
         if not lead["COMPANY"]:
-            c_el = page.query_selector('[data-testid*="company"], [class*="company-name"], [class*="employer-name"], [class*="comp-name"]')
+            c_el = page.query_selector(
+                '.top-card-layout__company-link, .topcard__org-name-link, '
+                '.job-details-jobs-unified-top-card__company-name, '
+                '[data-testid*="company"], [class*="company-name"], '
+                '[class*="employer-name"], [class*="comp-name"]'
+            )
             if c_el:
                 lead["COMPANY"] = c_el.inner_text().splitlines()[0].strip()
 
@@ -445,7 +488,10 @@ def scrape_job_page(page, url: str, platform_name: str, query: str = "", fallbac
                 lead["SALARY"] = s_el.inner_text().replace("\n", " ").strip()
 
         if not lead["FULL DESCRIPTION"]:
-            d_el = page.query_selector('#jobDescriptionText, [class*="job-desc"], [class*="description"], section')
+            d_el = page.query_selector(
+                '.show-more-less-html__markup, .description__text, '
+                '#jobDescriptionText, [class*="job-desc"], [class*="description"], section'
+            )
             if d_el:
                 lead["FULL DESCRIPTION"] = d_el.inner_text().strip()
 
@@ -514,6 +560,8 @@ def is_valid_lead(lead: dict) -> bool:
         "attention required", "403 forbidden", "404 not found",
         "page not found", "cloudflare", "captcha", "recaptcha",
         "unsupported browser", "job expired", "job is no longer available",
+        "account is put on hold", "account is violation of", "login with google",
+        "this button displays the currently selected search type",
         "please verify", "bot detection", "pardon our interruption"
     ]
     comb = f"{title} {desc[:500]}".lower()
@@ -530,11 +578,15 @@ def is_valid_lead(lead: dict) -> bool:
     return True
 
 
-def run_master_job_army(search_query: str, headful: bool = False, limit: int = None):
+def run_master_job_army(search_query: str, headful: bool = False, limit: int = None, listing_only: bool = False):
+    queries = [search_query] if isinstance(search_query, str) else search_query
     per_platform = []
-    for plat in TARGET_PLATFORMS:
-        per_platform.append(harvest_links_for_platform(search_query, plat))
-        time.sleep(0.3)
+    for query in queries:
+        for plat in TARGET_PLATFORMS:
+            if listing_only and not plat.get("listing_path_pattern"):
+                continue
+            per_platform.append(harvest_links_for_platform(query, plat, listing_only=listing_only))
+            time.sleep(0.3)
 
     mixed = [item for group in zip_longest(*per_platform) for item in group if item]
 
@@ -579,7 +631,7 @@ def run_master_job_army(search_query: str, headful: bool = False, limit: int = N
                 page=page,
                 url=item["url"],
                 platform_name=item["platform"],
-                query=search_query,
+                query=" ".join(queries),
                 fallback_title=item.get("title", "")
             )
             leads.append(lead_data)

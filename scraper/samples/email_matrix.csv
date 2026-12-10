@@ -1,0 +1,32 @@
+case,input,expected_status
+plain personal,aarav.mehta@northstar.io,Valid
+uppercase,POOJA.REDDY@LUMEN.IN,Valid
+plus tag,neil+sales@harbor-tech.com,Valid
+hyphen in domain,anita@harbor-tech.com,Valid
+subdomain,maya.sen@mail.subdomain.example.org,Valid
+internationalised domain,elodie.martin@café-example.fr,Valid
+generic info,info@meridianworks.com,Generic
+generic contact,contact@evergreenretail.in,Generic
+generic with dot,support.team@acme.com,Generic
+hr mailbox (switch off),hr@silverline.co,Generic
+careers mailbox (switch off),careers@oakandstone.com,Generic
+no at sign,arjun.bose,Invalid
+double at,leena@@marigold.com,Invalid
+space inside,farhan q@novacore.com,Invalid
+no tld,user@localhost,Invalid
+tld is digits,user@example.123,Invalid
+domain starts with dot,user@.com,Invalid
+consecutive dots,user@example..com,Invalid
+trailing dot,user@example.com.,Invalid
+label starts with hyphen,user@-example.com,Invalid
+non-ascii local part,李明@example.cn,Invalid
+disposable,someone@mailinator.com,Invalid (Disposable)
+empty,,Missing
+N/A,N/A,Missing
+consecutive dots in local part,a..b@example.com,Invalid
+leading dot in local part,.a@example.com,Invalid
+trailing dot in local part,a.@example.com,Invalid
+Not Disclosed placeholder,Not Disclosed,Missing
+whitespace only,   ,Missing
+no domain,user@,Invalid
+padded with spaces,  aarav.mehta@northstar.io  ,Valid

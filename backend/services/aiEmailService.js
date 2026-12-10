@@ -1,3 +1,4 @@
+
 const axios = require("axios");
 const { GoogleGenAI } = require("@google/genai");
 
@@ -26,36 +27,49 @@ const withTimeout = (promise, ms) =>
     ),
   ]);
 
-// Retries transient Gemini errors (503/429/timeouts) and optionally falls back
-// to a second model so a short Google overload doesn't block campaign emails.
+// Retries transient Gemini errors and optionally falls back to another model.
 const generateWithRetry = async (ai, request) => {
   const primary = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const fallback = process.env.GEMINI_FALLBACK_MODEL;
-  const models = fallback && fallback !== primary ? [primary, primary, fallback] : [primary, primary];
+  const models =
+    fallback && fallback !== primary
+      ? [primary, primary, fallback]
+      : [primary, primary];
+
   const timeoutMs = Number(process.env.GEMINI_REQUEST_TIMEOUT_MS || 20000);
 
   let lastError;
+
   for (let attempt = 0; attempt < models.length; attempt++) {
     try {
- console.log(
-      `[Gemini] Attempt ${attempt + 1}/${models.length} using model: ${models[attempt]}`
-    );
+      console.log(
+        `[Gemini] Attempt ${attempt + 1}/${models.length} using model: ${models[attempt]}`
+      );
+
       return await withTimeout(
-        ai.models.generateContent({ ...request, model: models[attempt] }),
+        ai.models.generateContent({
+          ...request,
+          model: models[attempt],
+        }),
         timeoutMs
       );
     } catch (err) {
       lastError = err;
-      if (!isTransientAiError(err) || attempt === models.length - 1) break;
-      await sleep(1000 * 2 ** attempt); // 1s, then 2s
+
+      if (!isTransientAiError(err) || attempt === models.length - 1) {
+        break;
+      }
+
+      await sleep(1000 * 2 ** attempt);
     }
   }
+
   throw lastError;
 };
 
 /*
   Outreach message generation
- */
+*/
 exports.generateOutreachMessage = async ({ name, company, purpose }) => {
   try {
     const payload = {
@@ -79,19 +93,29 @@ Purpose: ${purpose}`,
 
 /*
  AI-powered campaign personalization
- */
+*/
 const AUDIENCE_PROMPTS = {
-  status_new: "Write a professional B2B email for a new lead. Introduce the value clearly, establish relevance, and use a low-friction call to action without assuming prior contact.",
-  status_contacted: "Write a concise follow-up for a contacted lead. Build naturally on the fact that outreach has already occurred, provide useful value, and suggest a clear next step without being repetitive or pushy.",
-  status_in_progress: "Write a focused B2B email for a lead currently in progress. Move the existing sales conversation forward with relevant value and a specific next step.",
-  status_converted: "Write a professional relationship-oriented email for a converted lead. Reinforce the value of the relationship and suggest an appropriate next step without treating the lead as a cold prospect.",
-  status_closed: "Write a respectful B2B email for a closed lead. Keep the message concise and context-aware, and only suggest a next step if it is genuinely appropriate.",
-  status_lost: "Write a thoughtful re-engagement email for a lost lead. Acknowledge that the previous opportunity did not progress without inventing reasons, offer relevant value, and use a low-pressure call to action.",
+  status_new:
+    "Write a professional B2B email for a new lead. Introduce the value clearly, establish relevance, and use a low-friction call to action without assuming prior contact.",
+  status_contacted:
+    "Write a concise follow-up for a contacted lead. Build naturally on the fact that outreach has already occurred, provide useful value, and suggest a clear next step without being repetitive or pushy.",
+  status_in_progress:
+    "Write a focused B2B email for a lead currently in progress. Move the existing sales conversation forward with relevant value and a specific next step.",
+  status_converted:
+    "Write a professional relationship-oriented email for a converted lead. Reinforce the value of the relationship and suggest an appropriate next step without treating the lead as a cold prospect.",
+  status_closed:
+    "Write a respectful B2B email for a closed lead. Keep the message concise and context-aware, and only suggest a next step if it is genuinely appropriate.",
+  status_lost:
+    "Write a thoughtful re-engagement email for a lost lead. Acknowledge that the previous opportunity did not progress without inventing reasons, offer relevant value, and use a low-pressure call to action.",
   all: "Write professional B2B outreach appropriate for a general lead audience.",
-  default: "Write professional, concise B2B outreach appropriate for the selected campaign audience.",
+  default:
+    "Write professional, concise B2B outreach appropriate for the selected campaign audience.",
 };
 
-const resolveAudiencePrompt = ({ audienceType = "all", audienceContext = {} } = {}) => {
+const resolveAudiencePrompt = ({
+  audienceType = "all",
+  audienceContext = {},
+} = {}) => {
   if (audienceType === "status") {
     const key = String(audienceContext.status || "").toLowerCase();
     const statusKey = `status_${key}`;
@@ -136,12 +160,13 @@ exports.personalizeCampaignEmail = async ({
     if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
     const normalizedAudienceType = audienceType || "all";
+
     const normalizedAudienceContext =
       audienceContext && typeof audienceContext === "object"
         ? audienceContext
         : {};
+
     const audiencePrompt = resolveAudiencePrompt({
       audienceType: normalizedAudienceType,
       audienceContext: normalizedAudienceContext,
@@ -184,15 +209,20 @@ Rules:
 - Do not include markdown fences or explanations.
 - The body should be ready to send as HTML-safe plain email text.`;
 
-        const response = await generateWithRetry(ai, {
+    const response = await generateWithRetry(ai, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
     });
 
     const raw = response.text?.trim();
     if (!raw) throw new Error("Gemini returned an empty response");
 
-    const cleaned = raw.replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/i, "").trim();
+    const cleaned = raw
+      .replace(/^\`\`\`(?:json)?\s*/i, "")
+      .replace(/\s*\`\`\`$/i, "")
+      .trim();
+
     let parsed;
+
     try {
       parsed = JSON.parse(cleaned);
     } catch {
@@ -212,9 +242,10 @@ Rules:
     throw new Error("AI campaign personalization service unavailable");
   }
 };
+
 /*
  AI-powered campaign email generation
- */
+*/
 exports.generateCampaignEmail = async ({
   name,
   company,
@@ -306,7 +337,7 @@ Return exactly:
 
 /*
  Content summarization
- */
+*/
 exports.summarizeContent = async (text) => {
   try {
     const payload = {
@@ -324,24 +355,223 @@ exports.summarizeContent = async (text) => {
     throw new Error("AI summarization service unavailable");
   }
 };
+
 /*
- AI-powered reply intelligence
- */
+ AI-powered reply intelligence with keyword fallback
+*/
+
+const analyzeReplyWithKeywords = (replyBody) => {
+  const text = replyBody.toLowerCase();
+
+  const hasAny = (keywords) =>
+    keywords.some((keyword) => text.includes(keyword));
+
+  let intent = "OTHER";
+  let sentiment = "NEUTRAL";
+  let rejectionReason = null;
+  let suggestedAction = "Review the reply and decide the next appropriate step.";
+  let suggestedReply =
+    "Thank you for your response. We appreciate your time and will be happy to assist if needed.";
+
+  // Automatic absence messages
+  if (
+    hasAny([
+      "out of office",
+      "out-of-office",
+      "on leave",
+      "on vacation",
+      "currently away",
+      "away from office",
+      "return to the office",
+    ])
+  ) {
+    intent = "OUT_OF_OFFICE";
+    sentiment = "NEUTRAL";
+    suggestedAction = "Follow up when the lead is expected to return.";
+    suggestedReply =
+      "Thank you for letting us know. We will follow up at a more convenient time.";
+  }
+
+  // Clear rejection
+  else if (
+    hasAny([
+      "not interested",
+      "no thanks",
+      "not looking",
+      "do not contact",
+      "don't contact",
+      "stop contacting",
+      "please remove me",
+      "we decline",
+      "not interested at this time",
+    ])
+  ) {
+    intent = "NOT_INTERESTED";
+    sentiment = "NEGATIVE";
+
+    if (
+      hasAny([
+        "budget",
+        "too expensive",
+        "pricing is high",
+        "cost is high",
+        "cannot afford",
+      ])
+    ) {
+      rejectionReason = "Budget or pricing concerns";
+    } else if (
+      hasAny([
+        "next quarter",
+        "bad timing",
+        "not the right time",
+        "too soon",
+        "not now",
+      ])
+    ) {
+      rejectionReason = "Timing constraints";
+    } else if (
+      hasAny([
+        "already using",
+        "existing vendor",
+        "current provider",
+        "another provider",
+      ])
+    ) {
+      rejectionReason = "Already using another provider";
+    } else if (
+      hasAny([
+        "no need",
+        "not required",
+        "don't need",
+        "do not need",
+        "not needed",
+      ])
+    ) {
+      rejectionReason = "No current need";
+    }
+
+    suggestedAction =
+      "Respect the lead's decision and stop promotional follow-ups.";
+
+    suggestedReply =
+      "Thank you for letting us know. We respect your decision and appreciate your time.";
+  }
+
+  // Meeting or demo request
+  else if (
+    hasAny([
+      "schedule a meeting",
+      "book a meeting",
+      "set up a meeting",
+      "schedule a demo",
+      "book a demo",
+      "meeting next",
+      "available for a call",
+      "let's meet",
+      "lets meet",
+      "calendar invite",
+    ])
+  ) {
+    intent = "MEETING_REQUEST";
+    sentiment = "POSITIVE";
+
+    suggestedAction = "Coordinate a suitable meeting or demo time.";
+
+    suggestedReply =
+      "Thank you for your interest. We'd be happy to arrange a meeting. Please share a convenient date and time.";
+  }
+
+  // Positive buying interest
+  else if (
+    hasAny([
+      "interested",
+      "sounds good",
+      "looks good",
+      "tell me more",
+      "share more",
+      "pricing details",
+      "product details",
+      "send details",
+      "more information",
+    ])
+  ) {
+    intent = "INTERESTED";
+    sentiment = "POSITIVE";
+
+    suggestedAction =
+      "Share the requested information and continue the conversation.";
+
+    suggestedReply =
+      "Thank you for your interest. I'd be happy to share more details and answer any questions you may have.";
+  }
+
+  // Questions without clear buying interest
+  else if (
+    hasAny([
+      "could you share",
+      "can you share",
+      "what is",
+      "how does",
+      "how much",
+      "please explain",
+      "could you clarify",
+      "more details",
+      "what are the",
+    ])
+  ) {
+    intent = "QUESTION";
+    sentiment = "NEUTRAL";
+
+    suggestedAction =
+      "Answer the lead's question with clear and relevant information.";
+
+    suggestedReply =
+      "Thank you for your question. We'd be happy to provide the relevant details.";
+  }
+
+  const compactReply = replyBody.trim().replace(/\s+/g, " ");
+
+  const summary =
+    compactReply.length > 180
+      ? `${compactReply.slice(0, 177)}...`
+      : compactReply;
+
+  return {
+    analysisSource: "keyword_fallback",
+    intent,
+    sentiment,
+    rejectionReason,
+    summary,
+    suggestedAction,
+    suggestedReply,
+  };
+};
+
 exports.analyzeEmailReply = async ({
   replyBody,
   leadName,
   company,
   jobTitle,
 }) => {
+  if (typeof replyBody !== "string" || !replyBody.trim()) {
+    throw new Error("Reply body is required");
+  }
+
+  const fallbackResult = () => analyzeReplyWithKeywords(replyBody);
+
   try {
     const apiKey = process.env.GEMINI_API_KEY;
 
+    // If Gemini is not configured, use keyword analysis.
     if (!apiKey) {
-      throw new Error("GEMINI_API_KEY is not configured");
+      console.warn(
+        "[AI Reply Intelligence] Gemini API key missing. Using keyword fallback."
+      );
+
+      return fallbackResult();
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
     const prompt = `Analyze this incoming B2B sales email reply.
 
@@ -351,12 +581,13 @@ Company: ${company || ""}
 Job Title: ${jobTitle || ""}
 
 Reply:
-${replyBody}
+${replyBody.trim()}
 
 Return ONLY valid JSON with exactly these fields:
 {
   "intent": "INTERESTED|MEETING_REQUEST|QUESTION|NOT_INTERESTED|OUT_OF_OFFICE|OTHER",
   "sentiment": "POSITIVE|NEUTRAL|NEGATIVE",
+  "rejectionReason": null,
   "summary": "short summary of what the lead said",
   "suggestedAction": "short recommended next action",
   "suggestedReply": "short professional reply"
@@ -364,27 +595,29 @@ Return ONLY valid JSON with exactly these fields:
 
 Rules:
 - Classify only from the supplied reply.
-- Do not invent facts.
+- Do not invent facts or assume reasons that the lead has not provided.
 - If the lead asks for a meeting, use MEETING_REQUEST.
 - If the lead shows buying interest without explicitly requesting a meeting, use INTERESTED.
 - If the lead asks for information or clarification, use QUESTION.
 - If the lead clearly declines, use NOT_INTERESTED.
+- Only provide a rejection reason when it is stated or clearly implied.
+- If no rejection reason applies, return JSON null.
 - If it is an automatic absence message, use OUT_OF_OFFICE.
-- Keep summary and suggestedAction concise.
-- Keep suggestedReply professional and natural.`;
+- Keep all fields concise and professional.
+- Return only the JSON object without markdown fences or explanations.`;
 
-    const response = await ai.models.generateContent({
-      model,
+    // Use the existing retry and fallback model helper.
+    const response = await generateWithRetry(ai, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
     });
 
-    const text = response.text?.trim();
+    const responseText = response.text?.trim();
 
-    if (!text) {
+    if (!responseText) {
       throw new Error("Gemini returned an empty response");
     }
 
-    const cleaned = text
+    const cleaned = responseText
       .replace(/^```json\s*/i, "")
       .replace(/^```\s*/i, "")
       .replace(/\s*```$/i, "")
@@ -392,48 +625,108 @@ Rules:
 
     const result = JSON.parse(cleaned);
 
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      throw new Error("Gemini returned an invalid response object");
+    }
+
+    const allowedIntents = [
+      "INTERESTED",
+      "MEETING_REQUEST",
+      "QUESTION",
+      "NOT_INTERESTED",
+      "OUT_OF_OFFICE",
+      "OTHER",
+    ];
+
+    const allowedSentiments = [
+      "POSITIVE",
+      "NEUTRAL",
+      "NEGATIVE",
+    ];
+
+    if (
+      !allowedIntents.includes(result.intent) ||
+      !allowedSentiments.includes(result.sentiment) ||
+      typeof result.summary !== "string" ||
+      typeof result.suggestedAction !== "string" ||
+      typeof result.suggestedReply !== "string"
+    ) {
+      throw new Error("Gemini returned incomplete or invalid reply analysis");
+    }
+
     return {
+      analysisSource: "gemini",
       intent: result.intent,
       sentiment: result.sentiment,
-      summary: result.summary,
-      suggestedAction: result.suggestedAction,
-      suggestedReply: result.suggestedReply,
+      rejectionReason:
+        result.intent === "NOT_INTERESTED" &&
+        typeof result.rejectionReason === "string" &&
+        result.rejectionReason.trim()
+          ? result.rejectionReason.trim()
+          : null,
+      summary: result.summary.trim(),
+      suggestedAction: result.suggestedAction.trim(),
+      suggestedReply: result.suggestedReply.trim(),
     };
+
   } catch (error) {
-    console.error("AI Reply Intelligence error:", error.message);
-    throw new Error("AI reply intelligence service unavailable");
+    // Log status details to distinguish 503 errors from 404 model errors.
+    console.error("[AI Reply Intelligence] Gemini failed:", {
+      status: error?.status ?? error?.response?.status ?? null,
+      code: error?.code ?? null,
+      statusText: error?.statusText ?? null,
+      message: error?.message || String(error),
+    });
+
+    console.warn(
+      "[AI Reply Intelligence] Using keyword-based fallback."
+    );
+
+    return fallbackResult();
   }
 };
 
-/**
- * Generate two campaign-level email alternatives for review. This endpoint never sends mail.
- */
 exports.generateCampaignDraftOptions = async ({ campaignName, prompt, tone, goal, valueProposition, audienceLabel, lead }) => {
   if (!process.env.GEMINI_API_KEY) throw new Error("Gemini is not configured: GEMINI_API_KEY is missing");
+
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const safeLead = lead || {};
+
   const requestPrompt = `Create exactly two distinct B2B outreach email alternatives for a campaign.
-Campaign: ${campaignName || "Untitled campaign"}
-Audience: ${audienceLabel || "Selected leads"}
-User prompt / keywords: ${prompt || "Write relevant, concise outreach"}
-Tone: ${tone || "professional"}
-Goal: ${goal || "replies"}
-Value proposition: ${valueProposition || "Not specified"}
-Representative lead context (use only facts supplied; do not invent): name=${safeLead.name || "unknown"}, company=${safeLead.companyName || safeLead.company || "unknown"}, job title=${safeLead.jobTitle || "unknown"}, industry=${safeLead.industry || "unknown"}, location=${safeLead.location || "unknown"}.
-Return ONLY JSON: {"drafts":[{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}.
-Both drafts must have different angles, a clear but non-pushy CTA, and plain text bodies. Do not include markdown fences, placeholders, or unsupported claims.`;
+  Campaign: ${campaignName || "Untitled campaign"}
+  Audience: ${audienceLabel || "Selected leads"}
+  User prompt / keywords: ${prompt || "Write relevant, concise outreach"}
+  Tone: ${tone || "professional"}
+  Goal: ${goal || "replies"}
+  Value proposition: ${valueProposition || "Not specified"}
+  Representative lead context (use only facts supplied; do not invent): name=${safeLead.name || "unknown"}, company=${safeLead.companyName || safeLead.company || "unknown"}, job title=${safeLead.jobTitle || "unknown"}, industry=${safeLead.industry || "unknown"}, location=${safeLead.location || "unknown"}.
+  Return ONLY JSON: {"drafts":[{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}.
+  Both drafts must have different angles, a clear but non-pushy CTA, and plain text bodies. Do not include markdown fences, placeholders, or unsupported claims.`;
+
   try {
-    const response = await generateWithRetry(ai, { contents: [{ role: "user", parts: [{ text: requestPrompt }] }] });
+    const response = await generateWithRetry(ai, {
+      contents: [{ role: "user", parts: [{ text: requestPrompt }] }],
+    });
+
     const raw = response.text?.trim();
     if (!raw) throw new Error("Gemini returned an empty response");
+
     const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const parsed = JSON.parse(cleaned);
-    if (!Array.isArray(parsed?.drafts) || parsed.drafts.length < 2) throw new Error("Gemini did not return two drafts");
+
+    if (!Array.isArray(parsed?.drafts) || parsed.drafts.length < 2) {
+      throw new Error("Gemini did not return two drafts");
+    }
+
     const drafts = parsed.drafts.slice(0, 2).map((draft) => ({
       subject: String(draft?.subject || "").trim(),
       body: String(draft?.body || "").trim(),
     }));
-    if (drafts.some((draft) => !draft.subject || !draft.body)) throw new Error("Gemini returned incomplete drafts");
+
+    if (drafts.some((draft) => !draft.subject || !draft.body)) {
+      throw new Error("Gemini returned incomplete drafts");
+    }
+
     return drafts;
   } catch (error) {
     console.error("Campaign draft generation error:", error.message);

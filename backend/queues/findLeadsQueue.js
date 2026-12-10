@@ -1,49 +1,66 @@
 const { Queue, Worker } = require("bullmq");
 const { bullmqConnection, redisClient } = require("../config/redis");
 const axios = require("axios");
-const SCRAPER_URL = process.env.SCRAPER_URL || "http://localhost:8000";
+const { saveCandidates } = require("../services/findLeadCandidateService");
+const { pollScraperJob } = require("../services/findLeadsPoller");
 
 const queueName = "find-leads-queue";
+const SCRAPER_API_URL = (
+  process.env.JOB_SCRAPER_URL ||
+  process.env.SCRAPER_URL ||
+  process.env.SCRAPER_API_URL ||
+  "http://localhost:8000"
+).replace(/\/+$/, "");
+// Stop waiting after 6 minutes. "Discover new" now runs up to ~3 minutes (scraper DISCOVER_TOTAL_BUDGET)
+// and streams its leads, so the wait has to be longer than the old 3 minutes.
+const MAX_WAIT_MS = Number(process.env.FIND_LEADS_MAX_WAIT_MS) || 6 * 60 * 1000;
+const POLL_INTERVAL_MS = Number(process.env.FIND_LEADS_POLL_MS) || 2000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const findLeadsQueue = new Queue(queueName, { connection: bullmqConnection });
 
 const worker = new Worker(
   queueName,
   async (job) => {
-    const { fastapiJobId } = job.data;
-    
-    // Polling interval logic
-    while (true) {
-      try {
-        const response = await axios.get(`${SCRAPER_URL}/scrape/${fastapiJobId}`);
-        const data = response.data;
+    const { fastapiJobId, orgId, searchType } = job.data;
 
-        if (data.status === "done") {
-          // Job complete, store results in redisClient for retrieval
-          // Use the BullMQ job.id as the key so the frontend can look it up
-          await redisClient.set(
-            `find-leads-result:${job.id}`,
-            JSON.stringify(data.leads),
-            { EX: 3600 } // Keep for 1 hour
-          );
-          return { status: "done", count: data.leads?.length || 0 };
-        } else if (data.status === "error") {
-          throw new Error(data.error || "FastAPI scraping failed");
-        }
-
-        // Still running, delay before next poll
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-      } catch (err) {
-        // If it's just a network error, we might want to retry, but for simplicity let's bubble it up if it persists
-        throw err;
-      }
-    }
+    return pollScraperJob({
+      fastapiJobId,
+      orgId,
+      searchType,
+      intervalMs: POLL_INTERVAL_MS,
+      maxWaitMs: MAX_WAIT_MS,
+      deps: {
+        // Only the leads after the first `offset` ones (the scraper keeps appending while it runs).
+        fetchStatus: async (scraperJobId, offset) => {
+          const response = await axios.get(`${SCRAPER_API_URL}/scrape/${scraperJobId}`, {
+            params: { since: offset },
+            timeout: 30000,
+          });
+          return response.data;
+        },
+        saveCandidates,
+        // The screen reads this while the job runs, to know when new leads are waiting in the database.
+        publishProgress: async (progress) => {
+          await redisClient.set(`find-leads-progress:${job.id}`, JSON.stringify(progress), { EX: 3600 });
+        },
+        publishResult: async (leads, note) => {
+          await redisClient.set(`find-leads-result:${job.id}`, JSON.stringify(leads), { EX: 3600 });
+          await redisClient.set(`find-leads-note:${job.id}`, note || "", { EX: 3600 });
+        },
+        sleep,
+      },
+    });
   },
   { connection: bullmqConnection }
 );
 
 worker.on("failed", (job, err) => {
-  console.error(`FindLeads Job ${job.id} failed with error:`, err);
+  console.error(`FindLeads Job ${job?.id} failed with error:`, err);
+  // A search that failed must not consume the user's slot.
+  if (job?.data?.slotKey && redisClient && redisClient.isOpen !== false) {
+    redisClient.del(job.data.slotKey).catch(() => {});
+  }
 });
 
 module.exports = {

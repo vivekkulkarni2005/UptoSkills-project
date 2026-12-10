@@ -8,6 +8,7 @@ const { permit } = require("../middleware/rbac");
 router.use(protect, tenantScope);
 
 router.get("/", ctrl.listProviders);
+router.get("/status", ctrl.status);
 router.post("/import", permit("OWNER", "ADMIN", "MEMBER"), ctrl.importFromIntegration);
 
 module.exports = router;
