@@ -1,6 +1,6 @@
 require("dotenv").config({ path: ".env" });
-const { prisma } = require("./config/postgres");
-const { dispatchNotification } = require("./services/notificationService");
+const { prisma } = require("../../config/postgres");
+const { dispatchNotification } = require("../../services/notificationService");
 
 async function main() {
   const user = await prisma.user.findFirst();

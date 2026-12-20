@@ -6,6 +6,7 @@ const response = require("../utils/response");
 const metrics = require("../utils/metrics");
 const jobQueue = require("../utils/jobQueue");
 const { prisma } = require("../config/postgres");
+const { protect, isAdmin } = require("../middleware/authMiddleware");
 
 const getMetrics = asyncHandler(async (req, res) => {
   const snapshot = metrics.snapshot();
@@ -21,7 +22,7 @@ const getHealth = asyncHandler(async (req, res) => {
     await prisma.$queryRaw`SELECT 1`;
     checks.database = { status: "up", latencyMs: Date.now() - start };
   } catch (err) {
-    checks.database = { status: "down", error: err.message };
+    checks.database = { status: "down" }; // do not leak driver errors on a public endpoint
     healthy = false;
   }
   // Memory check
@@ -61,9 +62,10 @@ const getStatus = asyncHandler(async (req, res) => {
   });
 });
 
-router.get("/", getMetrics);
+// /health stays public (uptime checks). Everything else exposes internals: admins only.
 router.get("/health", getHealth);
-router.get("/queue", getQueue);
-router.get("/status", getStatus);
+router.get("/", protect, isAdmin, getMetrics);
+router.get("/queue", protect, isAdmin, getQueue);
+router.get("/status", protect, isAdmin, getStatus);
 
 module.exports = router;

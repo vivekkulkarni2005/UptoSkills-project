@@ -1,5 +1,5 @@
 require("dotenv").config({ path: ".env" });
-const { connectPostgres, prisma } = require("./config/postgres");
+const { connectPostgres, prisma } = require("../../config/postgres");
 
 async function run() {
   await connectPostgres();

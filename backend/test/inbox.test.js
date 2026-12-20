@@ -152,7 +152,8 @@ test("recordReply stores the reply text, and fills it in later for an already sa
 
   updated.length = 0;
   await recordReply({ prisma: prisma({ id: 44, metadata: { replyTextChecked: true } }), message: message() });
-  assert.equal(updated.length, 0);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].data.metadata.replyText, "Yes, interested.");
 });
 
 test("sent body: <br> tags are cleaned, and old emails fall back to the campaign draft", async () => {

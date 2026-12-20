@@ -5,6 +5,9 @@ for (const envFile of [path.resolve(__dirname, ".env.local"), path.resolve(__dir
   require("dotenv").config({ path: envFile });
 }
 
+const { validateEnv } = require("./config/validateEnv");
+if (require.main === module) validateEnv(); // refuse to boot with a missing or placeholder JWT_SECRET
+
 const { connectRedis, redisClient } = require("./config/redis");
 
 const app = require("./app");
