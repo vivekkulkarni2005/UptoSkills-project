@@ -2,11 +2,17 @@ const asyncHandler = require("../utils/asyncHandler");
 const { AppError } = require("../middleware/errorHandler");
 const { GoogleGenAI } = require('@google/genai');
 
+const MAX_MESSAGE_CHARS = 2000;
+const MAX_HISTORY_ITEMS = 20;
+
 const handleChat = asyncHandler(async (req, res) => {
   const { message, history, context } = req.body;
 
-  if (!message) {
+  if (!message || typeof message !== "string") {
     throw new AppError("Message is required.", 400);
+  }
+  if (message.length > MAX_MESSAGE_CHARS) {
+    throw new AppError(`Message is too long (max ${MAX_MESSAGE_CHARS} characters).`, 400);
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -29,9 +35,12 @@ const handleChat = asyncHandler(async (req, res) => {
 
     const contents = [];
     if (Array.isArray(history)) {
-      for (const msg of history) {
-        if (msg.sender === "user" || msg.sender === "bot") {
-          contents.push({ role: msg.sender === "user" ? "user" : "model", parts: [{ text: msg.text }] });
+      for (const msg of history.slice(-MAX_HISTORY_ITEMS)) {
+        if ((msg?.sender === "user" || msg?.sender === "bot") && typeof msg.text === "string") {
+          contents.push({
+            role: msg.sender === "user" ? "user" : "model",
+            parts: [{ text: msg.text.slice(0, MAX_MESSAGE_CHARS) }],
+          });
         }
       }
     }

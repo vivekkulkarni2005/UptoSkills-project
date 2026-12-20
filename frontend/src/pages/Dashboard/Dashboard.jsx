@@ -10,7 +10,7 @@ import { motion } from "framer-motion";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import AIInsightsPanel from "@/components/dashboard/AIInsightsPanel";
 import { toast } from "sonner";
-import InboxOverview from "@/components/dashboard/InboxOverview";
+import EmailTrackingOverview from "@/components/dashboard/EmailTrackingOverview";
 
 const Dashboard = () => {
   const { theme } = useTheme();
@@ -134,10 +134,10 @@ const Dashboard = () => {
         </div>
       </section>
 
-      {/* Inbox Overview */}
+      {/* Email tracking only; reply management stays in Inbox. */}
       <section>
-        <SectionHeading label="Inbox Overview" darkMode={darkMode} />
-        <InboxOverview darkMode={darkMode} />
+        <SectionHeading label="Email Tracking Overview" darkMode={darkMode} />
+        <EmailTrackingOverview darkMode={darkMode} />
       </section>
 
       {/* AI Insights */}

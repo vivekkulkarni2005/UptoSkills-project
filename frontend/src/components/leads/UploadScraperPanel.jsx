@@ -154,12 +154,18 @@ export default function UploadScraperPanel({ darkMode, onClose, onSaved }) {
   const countFor = { qualified: sum?.qualified, rejected: sum?.rejected, duplicate: sum?.duplicates, phone_only: sum?.phone_only };
 
   const Card = ({ label, value, tone, icon: Icon }) => (
-    <div className={`flex items-center gap-3 rounded-xl border p-3 ${tile}`}>
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
-        <Icon className="h-4 w-4" />
+    <div
+      className={`group flex items-center gap-3 rounded-2xl border p-3.5 transition duration-200 hover:-translate-y-1 ${
+        darkMode
+          ? "border-white/10 bg-gradient-to-br from-white/[0.07] to-white/[0.02] shadow-[0_14px_30px_-14px_rgba(0,0,0,0.8)] hover:shadow-[0_22px_40px_-16px_rgba(0,0,0,0.9)]"
+          : "border-slate-200/80 bg-gradient-to-br from-white to-slate-50 shadow-[0_14px_28px_-16px_rgba(15,23,42,0.35)] hover:shadow-[0_22px_38px_-16px_rgba(15,23,42,0.4)]"
+      }`}
+    >
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-[0_8px_14px_-6px_rgba(15,23,42,0.45)] transition duration-200 group-hover:scale-110 ${tone}`}>
+        <Icon className="h-[18px] w-[18px]" />
       </span>
       <div>
-        <p className={`text-xl font-semibold leading-none ${heading}`}>{value ?? "–"}</p>
+        <p className={`text-2xl font-bold leading-none ${heading}`}>{value ?? "–"}</p>
         <p className={`mt-1 text-xs ${subtext}`}>{label}</p>
       </div>
     </div>
@@ -172,7 +178,8 @@ export default function UploadScraperPanel({ darkMode, onClose, onSaved }) {
   const downloadRejected = () =>
     downloadCsv("rejected-rows.csv", ["Row", "Name", "Email", "Phone", "Company", "Reason"],
       (job?.rows || []).filter((r) => r.status === "rejected").map((r) => [r.row, r.name, r.email, r.phone, r.company, (r.reasons || []).join("; ")]));
-  const th = `py-2.5 px-3 text-left text-[11px] font-semibold uppercase tracking-wide ${subtext}`;
+  const cols = tab === "qualified" ? "grid-cols-[1.5rem_2.5rem_minmax(0,1.5fr)_minmax(0,1.5fr)_3.5rem_minmax(0,1fr)]" : "grid-cols-[2.5rem_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.5fr)]";
+  const th = `text-left text-[11px] font-semibold uppercase tracking-wide ${subtext}`;
 
   return (
     <section>
@@ -266,10 +273,10 @@ export default function UploadScraperPanel({ darkMode, onClose, onSaved }) {
                   key={key}
                   type="button"
                   onClick={() => { setTab(key); setShown(PAGE); }}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition duration-200 hover:-translate-y-0.5 ${
                     tab === key
-                      ? "border-[#00b5ad] bg-[#00b5ad]/10 font-medium text-[#00b5ad]"
-                      : `${divider} ${subtext} hover:border-[#00b5ad]/50`
+                      ? "border-[#00b5ad] bg-[#00b5ad]/10 font-medium text-[#00b5ad] shadow-[0_10px_18px_-10px_rgba(0,181,173,0.6)]"
+                      : `${divider} ${subtext} hover:border-[#00b5ad]/50 hover:shadow-[0_8px_16px_-10px_rgba(15,23,42,0.4)]`
                   }`}
                 >
                   <Icon className="h-4 w-4" /> {label}
@@ -305,72 +312,92 @@ export default function UploadScraperPanel({ darkMode, onClose, onSaved }) {
               <p className={`text-sm py-6 text-center ${subtext}`}>No rows in this group.</p>
             ) : (
               <>
-              <div className={`mt-3 overflow-auto rounded-xl border max-h-[28rem] ${divider}`}>
-                <table className="w-full text-sm">
-                  <thead className={`sticky top-0 z-10 ${darkMode ? "bg-slate-900" : "bg-slate-50"}`}>
-                    <tr>
-                      {tab === "qualified" && (
-                        <th className={`${th} w-8`}>
-                          <input type="checkbox" aria-label="Select all" checked={addable.length > 0 && selected.length === addable.length} onChange={toggleAll} />
-                        </th>
-                      )}
-                      <th className={th}>Row</th>
-                      <th className={th}>Lead</th>
-                      <th className={th}>Contact</th>
-                      {tab === "qualified" ? (
-                        <>
-                          <th className={th}>Score</th>
-                          <th className={th}>Confidence</th>
-                        </>
-                      ) : (
-                        <th className={th}>Why</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.slice(0, shown).map((r) => (
-                      <tr key={r.row} className={`border-t align-top ${divider} ${heading} ${darkMode ? "hover:bg-slate-800/50" : "hover:bg-slate-50"}`}>
-                        {tab === "qualified" && (
-                          <td className="py-2.5 px-3">
-                            {savedRows.includes(r.row) ? (
-                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-600">Added</span>
-                            ) : (
-                              <input type="checkbox" aria-label={`Select row ${r.row}`} checked={selected.includes(r.row)} onChange={() => toggleRow(r.row)} />
-                            )}
-                          </td>
-                        )}
-                        <td className={`py-2.5 px-3 ${subtext}`}>{r.row}</td>
-                        <td className="py-2.5 px-3">
-                          <p className="font-medium">{r.name || "–"}</p>
-                          <p className={`text-xs ${subtext}`}>{[r.company, r.title].filter(Boolean).join(" · ") || "–"}</p>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <p className="break-all">{r.email || <span className={subtext}>No email</span>}</p>
-                          <p className={`text-xs ${subtext}`}>{r.phone || "No phone"}</p>
-                        </td>
-                        {tab === "qualified" ? (
-                          <>
-                            <td className="py-2.5 px-3">
-                              <span className={`inline-flex min-w-[2rem] justify-center rounded-full px-2 py-0.5 text-xs font-semibold ${r.score >= 70 ? "bg-emerald-50 text-emerald-700" : r.score >= 40 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{r.score}</span>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <ConfidenceBadge level={r.confidence} reason={r.confidence_reason} score={r.confidence_score} />
-                              <p className={`mt-1 text-xs ${subtext}`}>{r.email_status}</p>
-                            </td>
-                          </>
-                        ) : (
-                          <td className="py-2.5 px-3">
+              <div className={`mt-3 max-h-[28rem] overflow-auto rounded-2xl border p-2 [perspective:1200px] ${darkMode ? "border-white/10 bg-black/20" : "border-slate-200 bg-slate-50/70"}`}>
+                <div className={tab === "qualified" ? "min-w-[820px]" : "min-w-[680px]"}>
+                  <div className={`sticky top-0 z-10 mb-2 grid items-center gap-3 rounded-xl px-3 py-2 backdrop-blur ${cols} ${darkMode ? "bg-slate-900/90" : "bg-white/90"} shadow-[0_8px_16px_-12px_rgba(15,23,42,0.5)]`}>
+                    {tab === "qualified" && (
+                      <input type="checkbox" aria-label="Select all" className="h-4 w-4 accent-[#00b5ad]" checked={addable.length > 0 && selected.length === addable.length} onChange={toggleAll} />
+                    )}
+                    <span className={th}>Row</span>
+                    <span className={th}>Lead</span>
+                    <span className={th}>Contact</span>
+                    {tab === "qualified" ? (
+                      <>
+                        <span className={th}>Score</span>
+                        <span className={th}>Confidence</span>
+                      </>
+                    ) : (
+                      <span className={th}>Why</span>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {rows.slice(0, shown).map((r) => {
+                      const on = selected.includes(r.row);
+                      const added = savedRows.includes(r.row);
+                      const bar = tab !== "qualified" ? "bg-rose-400" : r.score >= 70 ? "bg-emerald-500" : r.score >= 40 ? "bg-amber-400" : "bg-slate-400";
+                      return (
+                        <div
+                          key={r.row}
+                          className={`relative grid items-start gap-3 overflow-hidden rounded-xl border px-3 py-3 transition duration-200 hover:-translate-y-0.5 hover:[transform:translateY(-2px)_rotateX(1.5deg)] ${cols} ${heading} ${
+                            on
+                              ? "border-[#00b5ad]/60 bg-[#00b5ad]/10 shadow-[0_16px_28px_-16px_rgba(0,181,173,0.5)]"
+                              : darkMode
+                                ? "border-white/10 bg-white/[0.04] shadow-[0_10px_20px_-14px_rgba(0,0,0,0.9)] hover:bg-white/[0.07] hover:shadow-[0_18px_30px_-14px_rgba(0,0,0,0.95)]"
+                                : "border-slate-200/80 bg-white shadow-[0_10px_20px_-14px_rgba(15,23,42,0.35)] hover:shadow-[0_18px_30px_-14px_rgba(15,23,42,0.4)]"
+                          }`}
+                        >
+                          <span className={`absolute inset-y-0 left-0 w-1 ${bar}`} />
+                          {tab === "qualified" && (
+                            <div className="pt-1">
+                              {added ? (
+                                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">Added</span>
+                              ) : (
+                                <input type="checkbox" aria-label={`Select row ${r.row}`} className="h-4 w-4 accent-[#00b5ad]" checked={on} onChange={() => toggleRow(r.row)} />
+                              )}
+                            </div>
+                          )}
+                          <span className={`pt-1 text-xs ${subtext}`}>{r.row}</span>
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-sky-600 text-sm font-bold text-white shadow-[0_6px_12px_-4px_rgba(15,23,42,0.5)]">
+                              {(r.name || r.email || "?").trim().charAt(0).toUpperCase()}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold">{r.name || "–"}</p>
+                              <p className={`truncate text-xs ${subtext}`}>{[r.company, r.title].filter(Boolean).join(" · ") || "–"}</p>
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="break-all text-sm">{r.email || <span className={subtext}>No email</span>}</p>
+                            <p className={`text-xs ${subtext}`}>{r.phone || "No phone"}</p>
+                          </div>
+                          {tab === "qualified" ? (
+                            <>
+                              <div className="pt-0.5">
+                                <span
+                                  className={`inline-flex h-8 min-w-[2.25rem] items-center justify-center rounded-full px-2 text-xs font-bold shadow-[0_6px_12px_-6px_rgba(15,23,42,0.5)] ${
+                                    r.score >= 70 ? "bg-emerald-500 text-white" : r.score >= 40 ? "bg-amber-400 text-amber-950" : "bg-slate-300 text-slate-700"
+                                  }`}
+                                >
+                                  {r.score}
+                                </span>
+                              </div>
+                              <div className="min-w-0">
+                                <ConfidenceBadge level={r.confidence} reason={r.confidence_reason} score={r.confidence_score} />
+                                <p className={`mt-1 text-xs ${subtext}`}>{r.email_status}</p>
+                              </div>
+                            </>
+                          ) : (
                             <div className="flex flex-wrap gap-1">
                               {(r.reasons || []).map((x) => (
-                                <span key={x} className={`rounded-full border px-2 py-0.5 text-xs ${darkMode ? "border-slate-700 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{x}</span>
+                                <span key={x} className={`rounded-full border px-2 py-0.5 text-xs ${darkMode ? "border-white/10 bg-white/5 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{x}</span>
                               ))}
                             </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
                 {rows.length > shown && (
                   <div className="text-center py-3">

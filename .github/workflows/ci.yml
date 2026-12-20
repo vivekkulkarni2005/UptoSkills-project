@@ -45,8 +45,7 @@ jobs:
         working-directory: backend
         run: |
           set -e
-          rm -rf node_modules package-lock.json
-          npm install --no-audit --no-fund --legacy-peer-deps
+          npm ci --no-audit --no-fund
       - name: Validate Prisma schema
         working-directory: backend
         env:
@@ -59,6 +58,15 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres1234@localhost:5432/salesforge_test
           DIRECT_URL: postgresql://postgres:postgres1234@localhost:5432/salesforge_test
         run: npx prisma migrate deploy
+      - name: Check migrations match schema.prisma (drift)
+        working-directory: backend
+        # Non-blocking at first so existing drift is visible without failing the build.
+        # Remove continue-on-error once this step is green.
+        continue-on-error: true
+        env:
+          DATABASE_URL: postgresql://postgres:postgres1234@localhost:5432/salesforge_test
+          DIRECT_URL: postgresql://postgres:postgres1234@localhost:5432/salesforge_test
+        run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
       - name: Generate Prisma client
         working-directory: backend
         env:
@@ -136,8 +144,7 @@ jobs:
         working-directory: frontend
         run: |
           set -e
-          rm -rf node_modules package-lock.json
-          npm install --no-audit --no-fund --legacy-peer-deps
+          npm ci --no-audit --no-fund
       - name: Build
         working-directory: frontend
         run: npm run build

@@ -44,8 +44,7 @@ jobs:
         run: |
           set -e
           echo "PWD: $(pwd)"
-          rm -rf node_modules package-lock.json
-          npm install --no-audit --no-fund --loglevel=warn --legacy-peer-deps
+          npm ci --no-audit --no-fund --loglevel=warn
           echo "Installed: $(ls node_modules | wc -l) top-level packages"
           echo "--- verify critical modules ---"
           for m in express @prisma/client bcryptjs jsonwebtoken cors; do

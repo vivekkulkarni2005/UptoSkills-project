@@ -300,7 +300,25 @@ async function buildAdvancedAnalytics(prisma, orgId, opts = {}) {
   };
 }
 
+// Match Campaigns even when the mail client blocks the tracking pixel.
+async function countOpenedEmails(prisma, orgId) {
+  const [row] = await prisma.$queryRaw`
+    SELECT COUNT(DISTINCT sent."messageId")::int AS total
+    FROM "email_events" sent
+    WHERE sent."orgId" = ${orgId} AND sent.type = 'SENT'
+      AND sent."messageId" <> ''
+      AND EXISTS (
+        SELECT 1 FROM "email_events" engagement
+        WHERE engagement."orgId" = sent."orgId"
+          AND engagement."messageId" = sent."messageId"
+          AND engagement.type IN ('OPENED', 'CLICKED', 'REPLIED')
+      )
+  `;
+  return Number(row.total);
+}
+
 module.exports = {
+  countOpenedEmails,
   buildAdvancedAnalytics,
   _internals: { clampDays, pct, ratesFrom, fillTrend, bestTimes, buildInsights, SUMMARY_SQL, TREND_SQL, OPEN_TIMES_SQL, LINKS_SQL, CLIENTS_SQL, HOT_SQL },
 };

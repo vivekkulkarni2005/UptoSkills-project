@@ -34,14 +34,15 @@ Upload CSV / Excel (Leads page, one button): choose a `.csv`, `.xlsx` or `.xls` 
 
 ## Quick start (Docker)
 
-Create a `.env` in the repo root (Docker Compose reads it). Compose stops with a clear message if a required value is missing:
+Create a `.env` in the repo root (copy `.env.example`). Only `JWT_SECRET` is required; Compose stops with a clear message if it is missing:
 
 ```
-DATABASE_URL=postgresql://user:pass@host:5432/db
-DIRECT_URL=postgresql://user:pass@host:5432/db
-REDIS_URL=redis://redis:6379
-JWT_SECRET=change-me
+JWT_SECRET=<output of: openssl rand -hex 32>
 ```
+
+The bundled PostgreSQL and Redis containers are used by default. To use a hosted database or Redis (for example Neon), also set `DATABASE_URL`, `DIRECT_URL` and `REDIS_URL` in `.env`.
+
+The backend refuses to start if `JWT_SECRET` is missing or still a placeholder (and, in production, shorter than 32 characters).
 
 ```bash
 docker compose up --build
@@ -90,7 +91,7 @@ Then open `http://localhost:8080`.
 
 ## Database migrations
 
-`npx prisma migrate deploy` works on an empty PostgreSQL database. The migration `20260920000000_baseline_current_schema` brings the early schema (first three migrations) up to the current one.
+`npx prisma migrate deploy` works on an empty PostgreSQL database (CI runs it on a fresh PostgreSQL 16 and also reports drift between the migrations and `schema.prisma`). Never edit or delete a migration that has already been applied anywhere; add a new one instead. The migration `20260920000000_baseline_current_schema` brings the early schema (first three migrations) up to the current one.
 
 A database that was originally created with `prisma db push` already has these objects. Do not apply the baseline there; mark the migrations as applied instead:
 
@@ -103,12 +104,24 @@ npx prisma migrate resolve --applied 20261031120000_campaign_retry_tracking_and_
 
 Only mark a migration as applied if the database really contains its changes; run `npx prisma migrate status` afterwards. Take a backup before changing a production database.
 
+## Security notes
+
+- `JWT_SECRET` is mandatory; there is no default (see above).
+- A token in the URL (`?token=`) is accepted only for `/api/sse/stream` and `/api/gdpr/export`, which cannot send an `Authorization` header. Everywhere else use `Authorization: Bearer <token>`.
+- Login, sign-up, password reset and OTP endpoints are rate limited per IP. The limiter is in memory, so use a shared store (Redis) before running more than one backend instance.
+- `/api/ai/chat` is public on purpose (landing page chatbot) but is rate limited and has input size limits.
+- `/api/metrics/*` (except `/health`) needs an ADMIN user. `/api/blockchain/*` needs a signed-in user.
+- `docker-compose.yml` publishes Postgres, Redis and the scraper on `127.0.0.1` only.
+- See `docs/COMPLIANCE.md` before sending cold email to scraped leads.
+
 ## Environment
 
 The backend needs `DATABASE_URL` and `JWT_SECRET`. Redis is required for BullMQ-backed functionality. Email, Google, Firebase, AI, and other integrations are optional until their corresponding features are used.
 
 ## Tests
 
+- Backend: `cd backend && npm test` (needs `npx prisma generate` first, with `DATABASE_URL` and `DIRECT_URL` set)
+- Manual one-off scripts live in `backend/scripts/dev/` and are not part of the test suite
 - Scraper (offline): `cd scraper && python test_scraper.py`
 - Frontend build check: `cd frontend && npm run build`
 

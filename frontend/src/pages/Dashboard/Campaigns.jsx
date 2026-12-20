@@ -1,5 +1,5 @@
 ﻿// Marketing campaigns page.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { campaignService, tagService, savedSearchService } from "@/services";
 import {
@@ -115,107 +115,148 @@ const progressOf = (c) => {
   return Math.min(100, Math.round(((c.enrolledByStatus?.COMPLETED || 0) / c.enrolled) * 100));
 };
 
-// Pure-SVG circular donut gauge for Open / Click / Reply rates
-const RateDonut = ({ rate, count, sent, thresholds, emptyLabel, subLabel }) => {
+// ---------- Glass + 3D building blocks (presentation only) ----------
+
+// Frosted-glass panel. Soft colour glows sit behind the glass so the blur has something to show.
+const GlassPanel = ({ children, className = "" }) => (
+  <div
+    className={`relative overflow-hidden rounded-3xl border border-white/70 bg-linear-to-br from-white/85 via-white/60 to-white/40 shadow-[0_24px_60px_rgba(15,23,42,0.14),0_2px_0_rgba(255,255,255,0.9)_inset] backdrop-blur-2xl dark:border-white/10 dark:from-white/[0.09] dark:via-white/[0.05] dark:to-white/[0.02] dark:shadow-[0_28px_70px_rgba(0,0,0,0.55),0_1px_0_rgba(255,255,255,0.10)_inset] ${className}`}
+  >
+    <div aria-hidden="true" className="pointer-events-none absolute -left-20 -top-24 h-64 w-64 rounded-full bg-teal-400/25 blur-3xl dark:bg-teal-400/15" />
+    <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -right-16 h-72 w-72 rounded-full bg-indigo-400/20 blur-3xl dark:bg-indigo-500/15" />
+    <div aria-hidden="true" className="pointer-events-none absolute right-1/3 top-1/2 h-40 w-40 rounded-full bg-sky-300/15 blur-3xl dark:bg-sky-400/10" />
+    <div className="relative">{children}</div>
+  </div>
+);
+
+// Gentle 3D tilt that follows the mouse. Pure CSS transform, no state, and off for reduced motion.
+const Tilt3D = ({ children, max = 6, className = "" }) => {
+  const ref = useRef(null);
+  const reduceMotion = () =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const handleMove = (e) => {
+    const el = ref.current;
+    if (!el || reduceMotion()) return;
+    const r = el.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transition = "transform 80ms ease-out";
+    el.style.transform = `perspective(900px) rotateX(${(-py * max).toFixed(2)}deg) rotateY(${(px * max).toFixed(2)}deg) translateY(-3px)`;
+  };
+  const handleLeave = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.transition = "transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+    el.style.transform = "perspective(900px) rotateX(0deg) rotateY(0deg) translateY(0)";
+  };
+
+  return (
+    <div ref={ref} onMouseMove={handleMove} onMouseLeave={handleLeave} className={`will-change-transform ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+const RATE_TONES = {
+  teal: "bg-teal-500/15 text-teal-600 dark:bg-teal-400/15 dark:text-teal-300",
+  blue: "bg-sky-500/15 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300",
+  emerald: "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300",
+};
+
+// Compact rate cell (open / click / reply): label, mini ring, count and a status badge.
+const RateCell = ({ label, Icon, tone = "teal", rate, count, sent, thresholds, emptyLabel, note }) => {
   const numericRate = Math.max(0, Math.min(100, Number(rate) || 0));
   const numericCount = Number(count) || 0;
-  const numericSent = Number(sent) || 0;
-  const hasTrackedData = numericSent > 0 && numericCount > 0;
+  const hasData = (Number(sent) || 0) > 0 && numericCount > 0;
 
-  const size = 54;
+  const size = 46;
   const strokeWidth = 5;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = hasTrackedData
-    ? circumference - (numericRate / 100) * circumference
-    : circumference;
+  const dashOffset = hasData ? circumference - (numericRate / 100) * circumference : circumference;
 
-  let strokeColor = "#94a3b8"; // slate-400
-  let textColor = "text-slate-500 dark:text-slate-400";
+  let stroke = "#94a3b8";
+  let valueText = "text-slate-500 dark:text-slate-400";
   let badgeText = "Pending";
-  let badgeClass =
-    "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20";
-
-  if (hasTrackedData) {
+  let badgeClass = "bg-slate-500/10 text-slate-600 dark:text-slate-400";
+  if (hasData) {
     if (numericRate < thresholds.low) {
-      strokeColor = "#f43f5e"; // rose-500
-      textColor = "text-rose-600 dark:text-rose-400";
+      stroke = "#f43f5e";
+      valueText = "text-rose-600 dark:text-rose-400";
       badgeText = "Low";
-      badgeClass =
-        "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20";
+      badgeClass = "bg-rose-500/10 text-rose-600 dark:text-rose-400";
     } else if (numericRate <= thresholds.high) {
-      strokeColor = "#f59e0b"; // amber-500
-      textColor = "text-amber-600 dark:text-amber-400";
+      stroke = "#f59e0b";
+      valueText = "text-amber-600 dark:text-amber-400";
       badgeText = "Fair";
-      badgeClass =
-        "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+      badgeClass = "bg-amber-500/10 text-amber-600 dark:text-amber-400";
     } else {
-      strokeColor = "#10b981"; // emerald-500
-      textColor = "text-emerald-600 dark:text-emerald-400";
+      stroke = "#10b981";
+      valueText = "text-emerald-600 dark:text-emerald-400";
       badgeText = "Strong";
-      badgeClass =
-        "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
+      badgeClass = "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
     }
   }
 
   return (
-    <div className="flex items-center gap-2.5 min-w-[148px]">
-      <div className="relative h-[54px] w-[54px] shrink-0">
-        <svg width={size} height={size} className="-rotate-90">
+    <div
+      className="flex items-center gap-2.5 rounded-xl border border-white/70 bg-white/60 px-2.5 py-2 shadow-[0_6px_16px_rgba(15,23,42,0.08),0_1px_0_rgba(255,255,255,0.9)_inset] backdrop-blur-md dark:border-white/10 dark:bg-white/[0.05] dark:shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
+      title={note || undefined}
+    >
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90" style={{ filter: hasData ? `drop-shadow(0 2px 4px ${stroke}66)` : "none" }}>
+          <circle cx={size / 2} cy={size / 2} r={radius} fill="transparent" stroke="currentColor" strokeWidth={strokeWidth} className="text-slate-200/90 dark:text-white/10" />
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
             fill="transparent"
-            stroke="currentColor"
-            strokeWidth={strokeWidth}
-            className="text-slate-200/80 dark:text-white/10"
-          />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="transparent"
-            stroke={strokeColor}
+            stroke={stroke}
             strokeWidth={strokeWidth}
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            className="transition-all duration-500"
+            className="transition-all duration-700"
           />
         </svg>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className={`text-[11px] font-bold tracking-tight ${textColor}`}>
-            {hasTrackedData ? `${numericRate}%` : "—"}
-          </span>
-        </div>
+        <span className={`absolute inset-0 flex items-center justify-center text-[11px] font-extrabold ${valueText}`}>
+          {hasData ? `${numericRate}%` : "—"}
+        </span>
       </div>
-
       <div className="min-w-0">
-        {hasTrackedData ? (
-          <>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-slate-900 dark:text-white">
-                {numericCount}
-              </span>
-              <span
-                className={`rounded-full border px-1.5 py-0.2 text-[10px] font-semibold ${badgeClass}`}
-              >
-                {badgeText}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {subLabel}
-            </p>
-          </>
-        ) : (
-          <p className="text-[11px] font-medium leading-snug text-slate-500 dark:text-slate-400 max-w-[105px]">
-            {emptyLabel}
-          </p>
-        )}
+        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <span className={`inline-flex h-4 w-4 items-center justify-center rounded ${RATE_TONES[tone] || RATE_TONES.teal}`}>
+            <Icon className="h-2.5 w-2.5" />
+          </span>
+          {label}
+        </p>
+        <p className="mt-0.5 truncate text-xs text-slate-700 dark:text-slate-200">
+          {hasData ? (
+            <>
+              <b>{numericCount}</b>
+              <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${badgeClass}`}>{badgeText}</span>
+            </>
+          ) : (
+            <span className="text-slate-500 dark:text-slate-400">{emptyLabel}</span>
+          )}
+        </p>
       </div>
     </div>
   );
+};
+
+// Accent colour for the edge of each campaign card
+const STATUS_ACCENT = {
+  running: "from-teal-400 to-emerald-500",
+  completed: "from-emerald-400 to-teal-500",
+  scheduled: "from-sky-400 to-blue-500",
+  paused: "from-amber-400 to-orange-500",
+  stopped: "from-rose-400 to-red-500",
+  error: "from-rose-400 to-red-500",
+  draft: "from-slate-300 to-slate-500",
 };
 
 // Pure-SVG compact progress ring for Your Campaigns table
@@ -266,70 +307,6 @@ const ProgressRing = ({ percent, statusKey }) => {
           {pct}%
         </span>
       </div>
-    </div>
-  );
-};
-
-// Per-campaign horizontal conversion funnel: Enrolled -> Sent -> Delivered -> Tracked Opens -> Clicked -> Replied
-const CampaignFunnel = ({ campaign }) => {
-  const enrolled = Number(campaign.enrolled) || 0;
-  const sent = Number(campaign.sent) || 0;
-  const delivered = Number(campaign.delivered) || 0;
-  const opened = Number(campaign.opened) || 0;
-  const clicked = Number(campaign.clicked) || 0;
-  const replied = Number(campaign.replied) || 0;
-
-  const base = Math.max(enrolled, sent, 1);
-
-  const stages = [
-    { key: "enrolled", label: "Enrolled", value: enrolled, color: "bg-slate-500 dark:bg-slate-400" },
-    { key: "sent", label: "Sent", value: sent, color: "bg-sky-500" },
-    { key: "delivered", label: "Delivered", value: delivered, color: "bg-teal-500" },
-    { key: "opened", label: "Opened", value: opened, color: "bg-indigo-500" },
-    { key: "clicked", label: "Clicked", value: clicked, color: "bg-blue-500" },
-    { key: "replied", label: "Replied", value: replied, color: "bg-emerald-500" },
-  ];
-
-  return (
-    <div className="min-w-[230px] max-w-[270px] space-y-1.5">
-      {stages.map((st, idx) => {
-        const prevVal = idx === 0 ? st.value : stages[idx - 1].value;
-        const pctOfBase = st.value > 0 ? Math.max(6, Math.round((st.value / base) * 100)) : 0;
-        const stepConv =
-          idx > 0 && prevVal > 0 ? `${Math.round((st.value / prevVal) * 100)}%` : null;
-
-        return (
-          <div key={st.key} className="space-y-0.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-600 dark:text-slate-300">{st.label}</span>
-              <span className="font-semibold text-slate-900 dark:text-white">
-                {st.value}
-                {stepConv !== null && st.value > 0 ? (
-                  <span className="ml-1 font-normal text-[10px] text-slate-500 dark:text-slate-400">
-                    ({stepConv})
-                  </span>
-                ) : null}
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${st.color}`}
-                style={{ width: `${pctOfBase}%` }}
-              />
-            </div>
-          </div>
-        );
-      })}
-      {sent > 0 && opened === 0 && clicked === 0 && (
-        <p className="pt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-          Open & click pixel tracking not active on sent emails yet.
-        </p>
-      )}
-      {sent > 0 && opened > 0 && !(Number(campaign.trackedOpened) > 0) && (
-        <p className="pt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-          Opens counted from replies and clicks. The tracking pixel was not loaded.
-        </p>
-      )}
     </div>
   );
 };
@@ -462,7 +439,7 @@ const CampaignOptimization = ({
         <div>
           <SectionHeading label="Campaign Optimization" darkMode={darkMode} />
           <p className="-mt-5 text-sm text-slate-500 dark:text-slate-400">
-            Delivery funnel, tracked opens, clicks and replies update live every few seconds.
+            Open, click and reply rates update live every few seconds.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -473,7 +450,7 @@ const CampaignOptimization = ({
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/50 bg-white/60 px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md transition hover:bg-white/90 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/10"
+            className="inline-flex items-center gap-1 rounded-xl border border-white/60 bg-white/60 px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-white/90 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/10"
           >
             <RefreshCw className="h-3 w-3" />
             Refresh
@@ -481,7 +458,7 @@ const CampaignOptimization = ({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-white/60 bg-white/65 shadow-[0_12px_40px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_12px_40px_rgba(0,0,0,0.40)]">
+      <GlassPanel>
         {loading && campaigns.length === 0 ? (
           <div className="p-6">
             <UptoSpinner compact />
@@ -491,160 +468,147 @@ const CampaignOptimization = ({
             No campaigns yet. Create one and its performance will show up here.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-white/50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-white/[0.05] dark:text-slate-400">
-                <tr>
-                  <th className="px-4 py-3">Campaign</th>
-                  <th className="px-4 py-3">Conversion Funnel</th>
-                  <th className="px-4 py-3">Open Rate</th>
-                  <th className="px-4 py-3">Click Rate</th>
-                  <th className="px-4 py-3">Reply Rate</th>
-                  <th className="px-4 py-3">Recommendations</th>
-                </tr>
-              </thead>
-              <tbody>
-                {campaigns.map((c) => {
-                  const chips = buildRecommendationChips(c);
-                  return (
-                    <tr
-                      key={c.campaignId}
-                      className="border-t border-slate-200/60 align-top transition-colors hover:bg-white/50 dark:border-white/10 dark:hover:bg-white/[0.04]"
-                    >
-                      <td className="px-4 py-4">
-                        <p className="max-w-[180px] truncate font-semibold text-slate-900 dark:text-white">
+          <>
+            <div className="space-y-3 p-3 sm:p-4">
+              {campaigns.map((c) => {
+                const chips = buildRecommendationChips(c);
+                const openedFromEngagement = Number(c.opened) > 0 && !(Number(c.trackedOpened) > 0);
+                return (
+                  <article
+                    key={c.campaignId}
+                    className="rounded-2xl border border-white/70 bg-white/50 px-4 py-3 shadow-[0_10px_26px_rgba(15,23,42,0.08),0_1px_0_rgba(255,255,255,0.85)_inset] backdrop-blur-xl transition hover:-translate-y-0.5 hover:shadow-[0_16px_36px_rgba(15,23,42,0.14)] dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_10px_26px_rgba(0,0,0,0.4),0_1px_0_rgba(255,255,255,0.06)_inset]"
+                  >
+                    <div className="grid items-center gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,0.55fr))_repeat(3,minmax(0,1fr))_minmax(0,1.5fr)]">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white" title={c.campaignName}>
                           {c.campaignName}
                         </p>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${
                               STATUS_STYLE[c.status] || STATUS_STYLE.draft
                             }`}
                           >
                             {c.status}
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {c.sent} / {c.enrolled} sent
-                          </span>
+                          {c.bounced > 0 && (
+                            <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                              {c.bounced} bounced ({c.bounceRate}%)
+                            </span>
+                          )}
                         </div>
-                        {c.bounced > 0 && (
-                          <p className="mt-1 text-[11px] font-medium text-rose-500">
-                            {c.bounced} bounced ({c.bounceRate}%)
+                      </div>
+
+                      {[
+                        ["Enrolled", c.enrolled ?? 0],
+                        ["Sent", c.sent ?? 0],
+                        ["Delivered", c.delivered ?? c.sent ?? 0],
+                      ].map(([label, value]) => (
+                        <div key={label} className="text-center">
+                          <p className="text-lg font-extrabold leading-none text-slate-900 dark:text-white">{value}</p>
+                          <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            {label}
                           </p>
-                        )}
-                      </td>
+                        </div>
+                      ))}
 
-                      <td className="px-4 py-4">
-                        <CampaignFunnel campaign={c} />
-                      </td>
+                      <RateCell
+                        label="Open"
+                        Icon={MailOpen}
+                        tone="teal"
+                        rate={c.openRate}
+                        count={c.opened}
+                        sent={c.sent}
+                        thresholds={{ low: 20, high: 40 }}
+                        emptyLabel="None yet"
+                        note={openedFromEngagement ? "Counted from clicks and replies. The tracking pixel was not loaded." : null}
+                      />
+                      <RateCell
+                        label="Click"
+                        Icon={MousePointerClick}
+                        tone="blue"
+                        rate={c.clickRate}
+                        count={c.clicked}
+                        sent={c.sent}
+                        thresholds={{ low: 5, high: 15 }}
+                        emptyLabel="None yet"
+                      />
+                      <RateCell
+                        label="Reply"
+                        Icon={MessageSquareReply}
+                        tone="emerald"
+                        rate={c.replyRate}
+                        count={c.replied}
+                        sent={c.sent}
+                        thresholds={{ low: 3, high: 10 }}
+                        emptyLabel="None yet"
+                      />
 
-                      <td className="px-4 py-4">
-                        <RateDonut
-                          rate={c.openRate}
-                          count={c.opened}
-                          sent={c.sent}
-                          thresholds={{ low: 20, high: 40 }}
-                          emptyLabel="No opens tracked yet"
-                          subLabel="tracked opens"
-                        />
-                      </td>
-
-                      <td className="px-4 py-4">
-                        <RateDonut
-                          rate={c.clickRate}
-                          count={c.clicked}
-                          sent={c.sent}
-                          thresholds={{ low: 5, high: 15 }}
-                          emptyLabel="No clicks tracked yet"
-                          subLabel="link clicks"
-                        />
-                      </td>
-
-                      <td className="px-4 py-4">
-                        <RateDonut
-                          rate={c.replyRate}
-                          count={c.replied}
-                          sent={c.sent}
-                          thresholds={{ low: 3, high: 10 }}
-                          emptyLabel="No replies tracked yet"
-                          subLabel="replies logged"
-                        />
-                      </td>
-
-                      <td className="px-4 py-4">
+                      <div className="flex min-w-0 flex-col gap-1.5">
                         {chips.length > 0 ? (
-                          <div className="flex max-w-[280px] flex-col gap-2">
-                            {chips.map((chip) => {
-                              const pStyle = PRIORITY_STYLE[chip.priority] || PRIORITY_STYLE.low;
-                              const ChipIcon = chip.Icon;
-                              return (
-                                <div
-                                  key={chip.id}
-                                  className="rounded-xl border border-white/60 bg-white/70 p-2.5 text-xs shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-white/[0.04]"
+                          chips.slice(0, 2).map((chip) => {
+                            const pStyle = PRIORITY_STYLE[chip.priority] || PRIORITY_STYLE.low;
+                            const ChipIcon = chip.Icon;
+                            return (
+                              <div key={chip.id} className="flex min-w-0 items-center gap-1.5" title={chip.text}>
+                                <span
+                                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${pStyle.badge}`}
                                 >
-                                  <div className="flex items-start gap-2">
-                                    <span
-                                      className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${pStyle.badge}`}
-                                    >
-                                      <ChipIcon className="h-3 w-3" />
-                                      {pStyle.label}
-                                    </span>
-                                    <span className="leading-snug text-slate-700 dark:text-slate-200">
-                                      {chip.text}
-                                    </span>
-                                  </div>
-                                  {chip.actionType === "duplicate_subject" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDuplicateById?.(c.campaignId)}
-                                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-500/20 dark:border-teal-400/30 dark:text-teal-300"
-                                    >
-                                      <Copy className="h-3 w-3" />
-                                      {chip.actionLabel}
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
+                                  <ChipIcon className="h-2.5 w-2.5" />
+                                  {pStyle.label}
+                                </span>
+                                <span className="truncate text-[11px] text-slate-700 dark:text-slate-200">{chip.text}</span>
+                                {chip.actionType === "duplicate_subject" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDuplicateById?.(c.campaignId)}
+                                    title={chip.actionLabel}
+                                    aria-label={chip.actionLabel}
+                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-700 transition hover:bg-teal-500/20 dark:border-teal-400/30 dark:text-teal-300"
+                                  >
+                                    <Copy className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })
                         ) : (
-                          <span className="text-xs text-slate-400">No suggestions yet</span>
+                          <span className="text-[11px] text-slate-400">No suggestions yet</span>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot className="border-t-2 border-slate-200/70 bg-white/50 dark:border-white/10 dark:bg-white/[0.05]">
-                <tr>
-                  <td className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    All campaigns ({totals.campaigns ?? campaigns.length})
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {totals.enrolled ?? 0} enrolled · {totals.delivered ?? totalSent} delivered
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold text-teal-600 dark:text-teal-400">
-                    {totalSent > 0 && totalOpened > 0
-                      ? `${totals.openRate ?? 0}% opens`
-                      : "No opens tracked yet"}
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                    {totalSent > 0 && totalClicked > 0
-                      ? `${totals.clickRate ?? 0}% clicks`
-                      : "No clicks tracked yet"}
-                  </td>
-                  <td className="px-4 py-3 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    {totalSent > 0 && totalReplied > 0
-                      ? `${totals.replyRate ?? 0}% replies`
-                      : "No replies tracked yet"}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                        {chips.length > 2 && (
+                          <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            +{chips.length - 2} more
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/60 bg-white/40 px-5 py-3.5 dark:border-white/10 dark:bg-white/[0.04]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">All campaigns</span>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {totals.enrolled ?? 0} enrolled · {totals.delivered ?? totalSent} delivered
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                <span className="rounded-full bg-teal-500/10 px-3 py-1 text-teal-600 dark:text-teal-400">
+                  {totalSent > 0 && totalOpened > 0 ? `${totals.openRate ?? 0}% opens` : "No opens tracked yet"}
+                </span>
+                <span className="rounded-full bg-sky-500/10 px-3 py-1 text-sky-600 dark:text-sky-400">
+                  {totalSent > 0 && totalClicked > 0 ? `${totals.clickRate ?? 0}% clicks` : "No clicks tracked yet"}
+                </span>
+                <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-emerald-600 dark:text-emerald-400">
+                  {totalSent > 0 && totalReplied > 0 ? `${totals.replyRate ?? 0}% replies` : "No replies tracked yet"}
+                </span>
+              </div>
+            </div>
+          </>
         )}
-      </div>
+      </GlassPanel>
     </section>
   );
 };
@@ -1340,13 +1304,13 @@ const confirmDelete = async () => {
         <section className={noCampaigns ? "hidden" : ""}>
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <SectionHeading label="Your Campaigns" darkMode={darkMode} />
-            <span className="mb-7 text-xs text-slate-500 dark:text-slate-400">
+            <span className="mb-7 rounded-full border border-white/70 bg-white/60 px-3 py-1 text-xs font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-300">
               Showing {filteredItems.length} of {items.length}
             </span>
           </div>
 
           {/* Filter Tabs, Search Input & Sort Controls */}
-          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-white/60 bg-white/60 p-3.5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04] lg:flex-row lg:items-center lg:justify-between">
+          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-white/70 bg-linear-to-br from-white/80 to-white/50 p-3.5 shadow-[0_14px_34px_rgba(15,23,42,0.10),0_1px_0_rgba(255,255,255,0.9)_inset] backdrop-blur-2xl dark:border-white/10 dark:from-white/[0.07] dark:to-white/[0.03] lg:flex-row lg:items-center lg:justify-between">
             {/* Status Filter Tabs */}
             <div className="flex flex-wrap items-center gap-1.5">
               {FILTER_TABS.map((tab) => {
@@ -1408,7 +1372,7 @@ const confirmDelete = async () => {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-white/60 bg-white/65 shadow-[0_12px_40px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.04] dark:shadow-[0_12px_40px_rgba(0,0,0,0.40)]">
+          <GlassPanel>
             {loading && (
               <div className="p-8">
                 <UptoSpinner />
@@ -1450,85 +1414,97 @@ const confirmDelete = async () => {
             )}
 
             {!loading && !error && filteredItems.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-white/50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-white/[0.05] dark:text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3">Campaign</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Progress</th>
-                      <th className="px-4 py-3">Sent / Enrolled</th>
-                      <th className="px-4 py-3">Schedule / Next Send</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredItems.map((c) => {
-                      const opt = optimizationById.get(c.id);
-                      const statusKey = getCampaignStatusKey(c);
-                      const pct = opt
-                        ? progressOf(opt)
-                        : statusKey === "completed"
-                        ? 100
-                        : 0;
-                      const enrolled = opt?.enrolled ?? 0;
-                      const sent = opt?.sent ?? 0;
-                      const isScheduledOnly = statusKey === "scheduled";
+              <div className="p-3 sm:p-5">
+                <div className="mb-2 hidden gap-4 pl-6 pr-4 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 lg:grid lg:grid-cols-[minmax(0,1.6fr)_88px_minmax(0,1fr)_minmax(0,1fr)_auto]">
+                  <span>Campaign</span>
+                  <span>Progress</span>
+                  <span>Sent / Enrolled</span>
+                  <span>Schedule</span>
+                  <span className="text-right">Actions</span>
+                </div>
+                <div className="space-y-3.5">
+                  {filteredItems.map((c) => {
+                    const opt = optimizationById.get(c.id);
+                    const statusKey = getCampaignStatusKey(c);
+                    const pct = opt
+                      ? progressOf(opt)
+                      : statusKey === "completed"
+                      ? 100
+                      : 0;
+                    const enrolled = opt?.enrolled ?? 0;
+                    const sent = opt?.sent ?? 0;
+                    const isScheduledOnly = statusKey === "scheduled";
+                    const sentPct = enrolled > 0 ? Math.min(100, Math.round((sent / enrolled) * 100)) : 0;
 
-                      return (
-                        <React.Fragment key={c.id}>
-                          <tr className="border-t border-slate-200/60 transition-colors hover:bg-white/50 dark:border-white/10 dark:hover:bg-white/[0.04]">
-                            <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
-                              <p className="max-w-[200px] truncate">{c.name}</p>
-                            </td>
+                    return (
+                      <Tilt3D key={c.id} max={expandedId === c.id ? 0 : 2}>
+                        <div className="group relative overflow-hidden rounded-2xl border border-white/70 bg-linear-to-br from-white/85 to-white/55 shadow-[0_12px_30px_rgba(15,23,42,0.10),0_1px_0_rgba(255,255,255,0.9)_inset] backdrop-blur-xl transition-shadow hover:shadow-[0_20px_44px_rgba(15,23,42,0.16),0_1px_0_rgba(255,255,255,0.9)_inset] dark:border-white/10 dark:from-white/[0.07] dark:to-white/[0.03] dark:shadow-[0_12px_30px_rgba(0,0,0,0.45),0_1px_0_rgba(255,255,255,0.07)_inset]">
+                          <span
+                            aria-hidden="true"
+                            className={`absolute inset-y-0 left-0 w-1.5 bg-linear-to-b ${STATUS_ACCENT[statusKey] || STATUS_ACCENT.draft}`}
+                          />
+                          <div className="grid items-center gap-4 py-4 pl-6 pr-4 lg:grid-cols-[minmax(0,1.6fr)_88px_minmax(0,1fr)_minmax(0,1fr)_auto]">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-slate-900 dark:text-white" title={c.name}>
+                                {c.name}
+                              </p>
+                              <div className="mt-1.5">{getStatusBadge(c)}</div>
+                            </div>
 
-                            <td className="px-4 py-3.5">{getStatusBadge(c)}</td>
-
-                            <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-3 lg:block">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">Progress</span>
                               <ProgressRing percent={pct} statusKey={statusKey} />
-                            </td>
+                            </div>
 
-                            <td className="px-4 py-3.5">
+                            <div className="text-xs">
+                              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">Sent / Enrolled</span>
                               {enrolled > 0 || !isScheduledOnly ? (
-                                <div className="text-xs">
-                                  <span className="font-bold text-slate-900 dark:text-white">
-                                    {sent}
-                                  </span>
-                                  <span className="text-slate-500 dark:text-slate-400">
-                                    {" "}
-                                    / {enrolled} sent
-                                  </span>
-                                </div>
+                                <>
+                                  <div>
+                                    <span className="text-base font-extrabold text-slate-900 dark:text-white">{sent}</span>
+                                    <span className="text-slate-500 dark:text-slate-400"> / {enrolled} sent</span>
+                                  </div>
+                                  <div className="mt-1.5 h-1.5 w-full max-w-[140px] overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                                    <div
+                                      className="h-full rounded-full bg-linear-to-r from-teal-400 to-emerald-500 transition-all duration-700"
+                                      style={{ width: `${sentPct}%` }}
+                                    />
+                                  </div>
+                                </>
                               ) : (
-                                <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                                <span className="font-medium text-blue-600 dark:text-blue-400">
                                   0 / {c.expectedLeads ?? 0} expected
                                 </span>
                               )}
-                            </td>
+                            </div>
 
-                            <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
+                            <div className="text-xs text-slate-600 dark:text-slate-300">
+                              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">Schedule</span>
                               {c.conditions?.schedule ? (
-                                <div>
-                                  <p className="font-medium text-slate-800 dark:text-slate-200">
-                                    {new Date(c.conditions.schedule).toLocaleString(undefined, {
-                                      month: "short",
-                                      day: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })}
-                                  </p>
-                                  {isScheduledOnly && (
-                                    <p className="text-[11px] text-blue-600 dark:text-blue-400">
-                                      Next send window
+                                <div className="inline-flex items-start gap-1.5">
+                                  <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                  <div>
+                                    <p className="font-medium text-slate-800 dark:text-slate-200">
+                                      {new Date(c.conditions.schedule).toLocaleString(undefined, {
+                                        month: "short",
+                                        day: "numeric",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
                                     </p>
-                                  )}
+                                    {isScheduledOnly && (
+                                      <p className="text-[11px] text-blue-600 dark:text-blue-400">
+                                        Next send window
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               ) : (
                                 "No schedule"
                               )}
-                            </td>
+                            </div>
 
-                            <td className="px-4 py-3.5">
+                            <div>
                               <div className="flex flex-wrap items-center justify-end gap-2">
                                 {c.conditions?.status === "paused" ? (
                                   <>
@@ -1624,12 +1600,11 @@ const confirmDelete = async () => {
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
-                            </td>
-                          </tr>
+                            </div>
+                          </div>
 
                           {c.conditions?.status === "error" && c.conditions?.lastError && (
-                            <tr className="border-t border-slate-200/60 dark:border-white/5">
-                              <td colSpan={6} className="px-4 py-3">
+                            <div className="border-t border-white/60 px-5 py-3 dark:border-white/10">
                                 <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/20 dark:text-rose-300">
                                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
                                   <div>
@@ -1637,13 +1612,10 @@ const confirmDelete = async () => {
                                     <span>{c.conditions.lastError}</span>
                                   </div>
                                 </div>
-                              </td>
-                            </tr>
+                            </div>
                           )}
-
-                         {expandedId === c.id && (
-                            <tr className="border-t border-slate-200/60 dark:border-white/5">
-                              <td colSpan={6} className="bg-white/30 px-4 py-4 dark:bg-white/[0.03]">
+                          {expandedId === c.id && (
+                            <div className="border-t border-white/60 bg-white/40 px-4 py-4 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
                                 {(() => {
                                   const rawLeads = leadsByCampaign[c.id] || [];
                                   const isLeadFailed = (lead) =>
@@ -1937,17 +1909,16 @@ const confirmDelete = async () => {
                                     </>
                                   );
                                 })()}
-                              </td>
-                            </tr>
+                            </div>
                           )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                        </div>
+                      </Tilt3D>
+                    );
+                  })}
+                </div>
               </div>
             )}
-          </div>
+          </GlassPanel>
         </section>
       </div>
 

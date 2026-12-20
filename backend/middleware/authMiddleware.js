@@ -2,13 +2,7 @@ const jwt = require("jsonwebtoken");
 
 const { prisma } = require("../config/postgres");
 const sessionService = require("../services/sessionService");
-
-const extractToken = (req) => {
-  const header = req.headers.authorization || "";
-  if (header.startsWith("Bearer ")) return header.split(" ")[1];
-  if (req.query && req.query.token) return req.query.token;
-  return null;
-};
+const { extractToken } = require("../utils/extractToken");
 
 const protect = async (req, res, next) => {
   const token = extractToken(req);
